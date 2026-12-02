@@ -242,6 +242,14 @@ var KPI = (function () {
     return { from: from, to: to, config: cfg, map: out, list: people.map(function (n) { return out[n]; }) };
   }
 
+  /* ------------------------- PERIODE GAJIAN (1.13) ------------------------- */
+  /** Tanggal gajian pada bulan ym ('yyyy-mm'); tanggal 29–31 digeser ke hari terakhir bulan yang lebih pendek. */
+  function payDate(day, ym) { var end = monthEnd(ym + '-01'); return ym + '-' + pad(Math.min(Math.max(1, Math.round(Number(day)) || 1), +end.slice(8))); }
+  /** Periode gajian untuk gajian bulan ym: dari tanggal gajian bulan sebelumnya s/d sehari sebelum tanggal gajian. */
+  function payPeriod(day, ym) { var pay = payDate(day, ym), prev = addDays(ym + '-01', -1).slice(0, 7); return { pay: pay, from: payDate(day, prev), to: addDays(pay, -1) }; }
+  /** Bulan gajian ('yyyy-mm') yang periodenya memuat tanggal d. */
+  function payMonthOf(day, d) { var ym = d.slice(0, 7); return d < payDate(day, ym) ? ym : addDays(monthEnd(d), 1).slice(0, 7); }
+
   /* ------------------------- HASIL CHANNEL ------------------------- */
   /**
    * Pertumbuhan channel dari snapshot harian. list = [[tanggal, totalViews, subscriber], ...]
@@ -592,7 +600,8 @@ var KPI = (function () {
     compute: compute, attendanceRecap: attendanceRecap, periodRange: periodRange, grade: grade, dailyTarget: dailyTarget,
     isLeader: isLeader, mustAttend: mustAttend, toMin: toMin, lateMinutes: lateMinutes, arrival: arrival, permIndex: permIndex,
     normalizeConfig: normalizeConfig, addDays: addDays, dow: dow, workdays: workdays, channelGrowth: channelGrowth, channelOutcome: channelOutcome, channelMembers: channelMembers,
-    isWorkday: isWorkday, monthStart: monthStart, monthEnd: monthEnd, eachDay: eachDay
+    isWorkday: isWorkday, monthStart: monthStart, monthEnd: monthEnd, eachDay: eachDay,
+    payDate: payDate, payPeriod: payPeriod, payMonthOf: payMonthOf
   };
 })();
 

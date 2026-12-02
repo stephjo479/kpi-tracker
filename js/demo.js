@@ -331,6 +331,8 @@ var Demo = (function () {
     out.tasks = (d.tasks || []).filter(function (x) { return seeAll || x.employee === u.name; });
     out.taskLog = (d.taskLog || []).filter(function (l) { return seeAll || l.employee === u.name; });
     out.alerts = [];
+    out.channelRequests = (d.channelRequests || []).filter(function (r) { return admin || u.role === 'VIEWER' || r.employee === u.name; });
+    out.payDay = (payrollItems().filter(function (x) { return x.category === 'GAJI' && x.name === u.name; })[0] || {}).day || 0;
     out.channelStats = channelStats(70);
     if (admin || u.role === 'VIEWER') out.admin = { employees: d.employees.map(function (e) { var o = Object.assign({}, e, { position: e.position || 'STAFF', login: !!e.pin }); if (!admin) delete o.pin; return o; }), spreadsheetUrl: '', configRaw: d.config, payroll: payrollItems(), reminderTo: admin ? ['owner@contoh.com'] : [], schedules: [], readOnly: !admin,
       backup: admin ? { last: d.lastBackup || null, folderUrl: '', keep: Number(d.config.BACKUP_KEEP) || 8, enabled: !/false/i.test(d.config.BACKUP_ENABLED), everyDays: 7 } : null,
@@ -552,7 +554,52 @@ var Demo = (function () {
       u.pin = String(b.newPin); save(); return { token: 'demo.' + u.name };
     }
   };
+  function demoLinkName(l) { var m = String(l).match(/\/@([^\/?#\s]+)/) || String(l).match(/\/(?:user|c)\/([^\/?#\s]+)/); return m ? m[1] : 'Channel ' + String(l).replace(/[?#].*$/, '').slice(-6); }
+  AUTH.submitChannelChanges = function (b, u) {
+    var d = load(), name = u.role === 'ADMIN' && b.name ? b.name : u.name, list = d.channelRequests = d.channelRequests || [], n = 0;
+    (b.stop || []).forEach(function (x, i) {
+      if (list.some(function (r) { return r.status === 'PENDING' && r.employee === name && r.kind === 'STOP' && r.channel === x.key; })) return;
+      list.push({ id: 'DU' + Date.now().toString(36) + 's' + i, created: new Date().toISOString(), employee: name, kind: 'STOP', channel: x.key, link: '', title: '', label: '', reason: x.reason || 'LAINNYA', note: x.note || '', status: 'PENDING', by: u.name }); n++;
+    });
+    (b.add || []).forEach(function (l, i) {
+      var link = String(l).replace(/[?#].*$/, '');
+      if (list.some(function (r) { return r.status === 'PENDING' && r.employee === name && r.kind === 'ADD' && r.link === link; })) return;
+      list.push({ id: 'DU' + Date.now().toString(36) + 'a' + i, created: new Date().toISOString(), employee: name, kind: 'ADD', channel: '', link: link, title: demoLinkName(link), label: b.label || '', reason: '', note: '', status: 'PENDING', by: u.name }); n++;
+    });
+    if (!n) throw new Error('Tidak ada perubahan baru untuk diajukan (mungkin sudah diajukan sebelumnya).');
+    save(); return { added: n, requests: list.filter(function (r) { return r.status === 'PENDING'; }) };
+  };
+  AUTH.cancelChannelRequest = function (b, u) {
+    var d = load(); d.channelRequests = (d.channelRequests || []).filter(function (r) { return !(r.id === b.id && r.status === 'PENDING' && (r.employee === u.name || u.role === 'ADMIN')); }); save(); return { ok: true };
+  };
   var ADMIN = {
+    reviewChannelRequests: function (b, u) {
+      var d = load(), results = [], applied = 0;
+      (b.items || []).slice().sort(function (x, y) { var k = function (i) { var r = (d.channelRequests || []).filter(function (q) { return q.id === i.id; })[0]; return r && r.kind === 'STOP' ? 0 : 1; }; return k(x) - k(y); }).forEach(function (it) {
+        var r = (d.channelRequests || []).filter(function (q) { return q.id === it.id && q.status === 'PENDING'; })[0];
+        if (!r) return results.push({ id: it.id, ok: false, message: 'Usulan tidak ditemukan.' });
+        try {
+          var msg = 'ditolak';
+          if (it.approve !== false) {
+            if (r.kind === 'STOP') {
+              var c = d.channels.filter(function (x) { return x.key === r.channel; })[0];
+              if (c) ADMIN.updateChannel({ channel: { row: c.row, key: c.key, fields: { members: KPI.channelMembers(c).filter(function (m) { return m.name !== r.employee; }).map(function (m) { return { name: m.name, label: m.label, mode: m.mode, target: m.mode === 'COUNT' ? m.target : '' }; }) } } });
+              msg = 'dilepas dari ' + r.channel;
+            } else {
+              var nm = String(it.name || r.title || demoLinkName(r.link)).trim(), base = nm, k = 2;
+              while (load().channels.some(function (x) { return x.key.toUpperCase() === nm.toUpperCase(); })) nm = base + ' (' + (k++) + ')';
+              ADMIN.addChannel({ channel: { name: nm, type: 'DEV CHANNEL', link: r.link, indicator: 'PRODUCTION', members: [{ name: r.employee, label: it.label || r.label || '', mode: it.mode === 'PROGRESS' ? 'PROGRESS' : 'COUNT', target: it.mode === 'PROGRESS' ? '' : (it.target === '' || it.target == null ? 1 : Number(it.target)) }] } });
+              msg = 'channel baru: ' + nm; r.title = nm;
+            }
+            applied++;
+          }
+          r = (load().channelRequests || []).filter(function (q) { return q.id === it.id; })[0];
+          r.status = it.approve === false ? 'REJECTED' : 'APPROVED'; r.reviewedBy = u.name; r.reviewNote = msg; r.reviewedAt = new Date().toISOString();
+          results.push({ id: it.id, ok: true, employee: r.employee, message: msg });
+        } catch (e) { results.push({ id: it.id, ok: false, employee: r.employee, message: e.message }); }
+      });
+      save(); return { results: results, applied: applied, failed: results.filter(function (x) { return !x.ok; }).length };
+    },
     updateChannel: function (b) {
       var d = load(), c = d.channels.filter(function (x) { return x.row === b.channel.row && x.key === b.channel.key; })[0];
       if (!c) throw new Error('Channel tidak ditemukan.');

@@ -543,7 +543,7 @@
     var company = cfg().COMPANY_NAME || (S.publicInfo && S.publicInfo.company) || 'KPI Tracker';
     var navItems = NAV.filter(function (n) { return !n.admin || isAdmin() || isViewer(); });
     var side = '<aside class="sidebar"><div class="brand"><div class="brand-logo">' + icon('logo') + '</div><div class="col"><div class="brand-name">' + esc(company) + '</div><div class="brand-sub">KPI & Channel Tracker</div></div></div>' +
-      navItems.map(function (n) { return '<a class="nav-item ' + (active === n.id ? 'active' : '') + '" href="#/' + n.id + '">' + icon(n.icon) + (n.id === 'admin' && !isAdmin() ? 'Data' : n.label) + (n.id === 'admin' && activeReminder() ? '<span class="nav-dot" title="Pengingat gajian"></span>' : '') + (n.id === 'attendance' && attEnabled() && ((isAdmin() && pendingPerms().length) || ((isAdmin() || isViewer()) && openAlertsCount())) ? '<span class="nav-dot" title="Ada yang perlu ditinjau"></span>' : '') + '</a>'; }).join('') +
+      navItems.map(function (n) { return '<a class="nav-item ' + (active === n.id ? 'active' : '') + '" href="#/' + n.id + '">' + icon(n.icon) + (n.id === 'admin' && !isAdmin() ? 'Data' : n.label) + (n.id === 'admin' && (activeReminder() || (isAdmin() && pendingChReqs().length)) ? '<span class="nav-dot" title="Ada yang perlu ditinjau"></span>' : '') + (n.id === 'attendance' && attEnabled() && ((isAdmin() && pendingPerms().length) || ((isAdmin() || isViewer()) && openAlertsCount())) ? '<span class="nav-dot" title="Ada yang perlu ditinjau"></span>' : '') + '</a>'; }).join('') +
       '<div class="nav-spacer"></div>' +
       (isStandalone() ? '' : '<div class="mb">' + installButton('block sm', 'Pasang di PC') + '</div>') +
       (API.isDemo() ? '<div class="notice warn xs mb">Mode demo — data fiktif</div>' : '') +
@@ -553,7 +553,7 @@
     var bottomIds = isAdmin() ? ['home', 'attendance', 'report', 'kpi', 'admin'] : isViewer() ? ['home', 'attendance', 'kpi', 'channels', 'admin'] : ['home', 'attendance', 'report', 'kpi', 'settings'];
     var bottom = '<nav class="bottom-nav">' + bottomIds.map(function (id) {
       var n = NAV.filter(function (x) { return x.id === id; })[0];
-      return '<a class="nav-item ' + (active === id ? 'active' : '') + '" href="#/' + id + '">' + icon(n.icon) + (id === 'settings' ? 'Akun' : id === 'admin' && !isAdmin() ? 'Data' : n.label) + (id === 'admin' && activeReminder() ? '<span class="nav-dot"></span>' : '') + (id === 'attendance' && attEnabled() && ((isAdmin() && pendingPerms().length) || ((isAdmin() || isViewer()) && openAlertsCount())) ? '<span class="nav-dot"></span>' : '') + '</a>';
+      return '<a class="nav-item ' + (active === id ? 'active' : '') + '" href="#/' + id + '">' + icon(n.icon) + (id === 'settings' ? 'Akun' : id === 'admin' && !isAdmin() ? 'Data' : n.label) + (id === 'admin' && (activeReminder() || (isAdmin() && pendingChReqs().length)) ? '<span class="nav-dot"></span>' : '') + (id === 'attendance' && attEnabled() && ((isAdmin() && pendingPerms().length) || ((isAdmin() || isViewer()) && openAlertsCount())) ? '<span class="nav-dot"></span>' : '') + '</a>';
     }).join('') + '</nav>';
     var top = '<header class="topbar"><div class="brand-logo" style="width:32px;height:32px;border-radius:10px">' + icon('logo') + '</div><div class="grow bold ellipsis">' + esc(company) + '</div>' +
       '<a class="btn ghost icon sm" href="#/channels" aria-label="Channel YouTube" title="Channel YouTube">' + icon('yt') + '</a>' +
@@ -729,7 +729,7 @@
     var myReports = D().reports.filter(function (r) { return r.employee === u.name; }).sort(sortReports).slice(0, 5);
 
     return presenceCard() + reportReminder(todayK) + hero + consistencyCard(u.name, monthK) + myTasksCard() + tiles +
-      '<div class="grid grid-main mt"><div class="card"><div class="card-head"><h2>Channel saya hari ini</h2><a class="small" href="#/channels">Lihat semua</a></div><div class="list">' + chList + '</div></div>' +
+      '<div class="grid grid-main mt"><div class="card"><div class="card-head"><h2>Channel saya hari ini</h2><div class="row">' + chgButton('ghost sm', 'Perbarui daftar') + '<a class="small" href="#/channels">Lihat semua</a></div></div>' + myChReqNotice() + '<div class="list">' + chList + '</div></div>' +
       '<div class="card"><div class="card-head"><h2>Video naik (24 jam)</h2></div><div class="list">' + (tv.length ? tv.map(function (x) { return videoRow(x, true); }).join('') : emptyYT()) + '</div></div></div>' +
       '<div class="card mt"><div class="card-head"><h2>Laporan terakhir</h2><a class="small" href="#/report">Buka laporan</a></div>' + reportList(myReports, false) + '</div>' +
       teamStrip() + installHint();
@@ -848,7 +848,7 @@
     }).join('') || '<div class="empty">Belum ada data gaji.</div>';
 
     var tv = topVideos(d.channels, 6);
-    return reminderBanner() + presenceCard() + hero + tiles + attTodayCard() +
+    return reminderBanner() + chReqBanner() + presenceCard() + hero + tiles + attTodayCard() +
       '<div class="grid grid-main mt"><div class="card"><div class="card-head"><h2>Belum lapor hari ini</h2><span class="sub">' + notYet.length + ' orang</span></div>' + notYetHtml +
       '<div class="divider"></div><div class="card-head" style="margin-bottom:4px"><h2>KPI per divisi</h2><span class="sub">bulan ini</span></div><div class="list">' + divs + '</div></div>' +
       '<div class="card"><div class="card-head"><h2>Top performer</h2><a class="small" href="#/kpi">Lihat KPI</a></div><div class="list">' + top + '</div></div></div>' +
@@ -1259,7 +1259,7 @@
     list.sort(function (a, b) { if (st.sort === 'name') return val(a, 'name').localeCompare(val(b, 'name')); return val(b, st.sort) - val(a, st.sort); });
     var last = S.yt && S.yt.lastSync;
     var actions = (isAdmin() ? '<button class="btn ghost" data-act="sync-yt"' + (S.syncing ? ' disabled' : '') + '>' + (S.syncing ? '<span class="spinner"></span>' : icon('refresh')) + 'Sinkron sekarang</button>' : '') +
-      '<button class="btn ghost" data-act="reload-yt">' + icon('refresh') + 'Muat ulang</button>';
+      '<button class="btn ghost" data-act="reload-yt">' + icon('refresh') + 'Muat ulang</button>' + (isAdmin() ? '' : chgButton());
     var controls = '<div class="row wrap between"><div class="chips">' + ['ALL', 'DEV', 'STAFF', 'CLIENT'].map(function (k) {
       return '<button class="chip ' + (st.division === k ? 'active' : '') + '" data-act="ch-div" data-v="' + k + '">' + (k !== 'ALL' ? '<span class="dot" style="background:var(' + DIV[k].color + ')"></span>' : '') + (k === 'ALL' ? 'Semua' : DIV[k].short) + ' <span class="muted">' + (counts[k] || 0) + '</span></button>';
     }).join('') + (isAdmin() ? '' : '<button class="chip ' + (st.mine ? 'active' : '') + '" data-act="ch-mine">Channel saya</button>') + '</div>' +
@@ -1952,10 +1952,35 @@
       '<div class="tabs">' + tabs.map(function (x) { return '<button class="' + (tab === x[0] ? 'active' : '') + '" data-act="att-tab" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' + body;
   }
 
+  /* ---- 1.13: rekap absensi per periode gajian ---- */
+  function payDayFor(name) { var s = salaryOf(name); return s && s.active !== false && s.day >= 1 && s.day <= 31 ? s.day : 0; }
+  function periodTxt(p) { return fmtDate(p.from, { day: 'numeric', month: 'short' }) + ' – ' + fmtDate(p.to, { day: 'numeric', month: 'short', year: 'numeric' }); }
+  function modeSeg(cur, act) {
+    return '<div class="seg">' + [['month', 'Bulan kalender'], ['pay', 'Periode gajian']].map(function (x) { return '<button class="' + (cur === x[0] ? 'active' : '') + '" data-act="' + act + '" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
+  }
+  function payMonthSelect(cur, act) {
+    var t = today(), list = [KPI.addDays(KPI.monthEnd(t), 1).slice(0, 7)].concat(monthOptions());
+    return '<select class="input" style="width:auto" data-change="' + act + '">' + list.map(function (m) { return '<option value="' + m + '"' + (m === cur ? ' selected' : '') + '>Gajian ' + esc(monthLabel(m)) + '</option>'; }).join('') + '</select>';
+  }
+  function recapRange(name, from, to) {
+    return KPI.attendanceRecap({ attendance: D().attendance || [], permissions: D().permissions || [], employees: D().employees, from: from, to: to, today: today(), config: cfg(), names: [name] }).map[name];
+  }
+  /** Rekap semua orang, masing-masing memakai periode gajiannya sendiri (gajian bulan ym). Tanpa tanggal gajian → bulan kalender. */
+  function payRecap(ym) {
+    return { list: attPeople().map(function (e) {
+      var day = payDayFor(e.name), p = day ? KPI.payPeriod(day, ym) : { from: ym + '-01', to: KPI.monthEnd(ym + '-01'), pay: '' };
+      var r = recapRange(e.name, p.from, p.to);
+      r.period = p; r.payDay = day;
+      return r;
+    }) };
+  }
   function attMeView() {
-    var me = S.user.name, ym = S.attMonth || today().slice(0, 7);
-    var r = recapFor(ym, [me]).map[me];
-    var from = ym + '-01', to = KPI.monthEnd(from), t = today(), c = attCfg();
+    var me = S.user.name, t = today(), c = attCfg();
+    var payDay = Number(D().payDay) || 0, payMode = S.attMode === 'pay' && payDay > 0;
+    var ym = S.attMonth || (payMode ? KPI.payMonthOf(payDay, t) : t.slice(0, 7));
+    var per = payMode ? KPI.payPeriod(payDay, ym) : { from: ym + '-01', to: KPI.monthEnd(ym + '-01') };
+    var r = recapRange(me, per.from, per.to);
+    var from = per.from, to = per.to;
     if (to > t) to = t;
     var rows = [];
     if (from <= to) KPI.eachDay(from, to, function (d) { rows.unshift(d); });
@@ -1972,7 +1997,8 @@
         '<td class="right">' + (rec ? '<button class="btn ghost sm" data-act="att-detail" data-name="' + esc(me) + '" data-date="' + d + '">Detail</button>' : '') + '</td></tr>';
     }).join('');
     return presenceCard() +
-      '<div class="row between wrap mb"><h2>Rekap ' + esc(monthLabel(ym)) + '</h2>' + monthSelect(ym, 'att-month') + '</div>' +
+      '<div class="row between wrap mb"><h2>' + (payMode ? 'Periode gajian ' + esc(periodTxt(per)) : 'Rekap ' + esc(monthLabel(ym))) + '</h2><div class="row wrap">' + (payDay ? modeSeg(payMode ? 'pay' : 'month', 'att-mode') : '') + (payMode ? payMonthSelect(ym, 'att-month') : monthSelect(ym, 'att-month')) + '</div></div>' +
+      (payMode ? '<p class="xs muted mb">Dihitung dari tanggal gajian bulan lalu sampai sehari sebelum gajian ' + esc(fmtDate(per.pay, { day: 'numeric', month: 'long' })) + '. Denda di periode ini yang diperhitungkan pada gajian tersebut.</p>' : '') +
       (r ? '<div class="grid grid-4 mb">' +
         miniStat('Skor kehadiran', fmtPct(r.rate), 'dipakai di KPI') +
         miniStat('Tepat waktu', r.onTime, r.excusedLate ? '+' + r.excusedLate + ' terlambat (izin)' : 'hari') +
@@ -2103,7 +2129,8 @@
 
   function attRecapView() {
     var ym = S.recapMonth || today().slice(0, 7), c = attCfg();
-    var rec = recapFor(ym);
+    var payMode = S.recapMode === 'pay' && !!(D().admin && D().admin.payroll);
+    var rec = payMode ? payRecap(ym) : recapFor(ym);
     var pos = {};
     D().employees.forEach(function (e) { pos[e.name] = e; });
     var list = rec.list.slice().sort(function (a, b) { return b.late - a.late || b.alpa - a.alpa || a.name.localeCompare(b.name); });
@@ -2112,6 +2139,7 @@
       totFine += r.fines; totLate += r.late; totOt += r.overtimeMin;
       var warn = r.late >= 3 || r.alpa >= 2;
       return '<tr' + (warn ? ' style="background:var(--critical-soft)"' : '') + '><td><div class="row">' + personAvatar(r.name, 'sm') + '<div class="col"><span class="bold">' + esc(cap(r.name)) + '</span>' +
+        (payMode ? '<span class="xs muted nowrap">' + (r.payDay ? esc(periodTxt(r.period)) + ' · gajian tgl ' + r.payDay : 'tanggal gajian belum diisi · bulan kalender') + '</span>' : '') +
         (KPI.isLeader(pos[r.name]) ? posBadge(pos[r.name]) : '') + (warn ? '<span class="badge st-critical">' + icon('alert') + 'Perlu evaluasi</span>' : '') + '</div></div></td>' +
         '<td class="num bold">' + fmtPct(r.rate) + '</td><td class="num">' + r.present + '</td><td class="num">' + r.onTime + '</td>' +
         '<td class="num' + (r.late ? ' down bold' : '') + '">' + r.late + (r.late ? '<div class="xs muted">' + durTxt(r.lateMin) + '</div>' : '') + '</td>' +
@@ -2120,10 +2148,11 @@
         '<td class="num">' + (r.overtimeMin ? durTxt(r.overtimeMin) : '—') + '</td><td class="num">' + r.early + '</td><td class="num">' + fmtPct(r.completion) + '</td>' +
         '<td class="num bold' + (r.fines ? ' down' : '') + '">Rp ' + fmtN(r.fines) + '</td></tr>';
     }).join('');
-    return '<div class="row between wrap mb"><div class="small muted grow">Bahan evaluasi bulanan. Juga tersimpan otomatis di sheet <b>REKAP ABSENSI</b>.</div>' + monthSelect(ym, 'recap-month') + '</div>' +
+    return '<div class="row between wrap mb"><div class="small muted grow">' + (payMode ? 'Tiap orang dihitung pada periode gajiannya sendiri: dari tanggal gajian bulan lalu sampai sehari sebelum gajian. Juga tersimpan otomatis di sheet <b>REKAP ABSENSI GAJIAN</b>.' : 'Bahan evaluasi bulanan. Juga tersimpan otomatis di sheet <b>REKAP ABSENSI</b>.') + '</div>' +
+      '<div class="row wrap">' + (D().admin && D().admin.payroll ? modeSeg(payMode ? 'pay' : 'month', 'recap-mode') : '') + (payMode ? payMonthSelect(ym, 'recap-month') : monthSelect(ym, 'recap-month')) + '</div></div>' +
       '<div class="grid grid-4 mb">' + miniStat('Total denda', 'Rp ' + fmtN(totFine), totLate + ' kali terlambat', totFine ? 'down' : '') +
       miniStat('Rata-rata kehadiran', fmtPct(list.filter(function (r) { return r.rate != null; }).reduce(function (s, r, i, a) { return s + r.rate / a.length; }, 0) || null), list.length + ' orang') +
-      miniStat('Total lembur', durTxt(totOt), 'bulan ini') + miniStat('Perlu evaluasi', list.filter(function (r) { return r.late >= 3 || r.alpa >= 2; }).length, '≥3× terlambat / ≥2× alpa') + '</div>' +
+      miniStat('Total lembur', durTxt(totOt), payMode ? 'periode gajian ini' : 'bulan ini') + miniStat('Perlu evaluasi', list.filter(function (r) { return r.late >= 3 || r.alpa >= 2; }).length, '≥3× terlambat / ≥2× alpa') + '</div>' +
       '<div class="card pad-0"><div class="table-wrap"><table class="table"><thead><tr><th>Nama</th><th class="num">Skor</th><th class="num">Hadir</th><th class="num">Tepat</th><th class="num">Terlambat</th><th class="num" title="Hari datang siang dengan izin cari footage (tidak dihitung terlambat)">Cari footage</th><th class="num">Izin/Sakit/Cuti</th><th class="num">Alpa</th><th class="num">Lembur</th><th class="num">Pulang awal</th><th class="num" title="Rata-rata progres pekerjaan di laporan akhir">Tugas selesai</th><th class="num">Denda</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
       '<p class="xs muted mt-sm">Terlambat = presensi masuk lewat jam ' + hm(c.workStart) + (c.lateGrace ? ' + toleransi ' + c.lateGrace + ' menit' : '') + '. Denda Rp ' + fmtN(c.lateFine) + ' per keterlambatan (batal bila izin terlambat disetujui). Alpa = hari kerja tanpa presensi & tanpa izin yang disetujui.</p>' +
       '<p class="xs muted">Cari footage = sudah menulis izin cari footage sebelum presensi masuk dan tiba paling lambat ' + hm(c.footageMax) + ' (tidak dihitung terlambat, tanpa denda).</p>';
@@ -2391,10 +2420,125 @@
         '<td class="right">' + ed('<button class="btn ghost sm" data-act="edit-channel" data-key="' + esc(c.key) + '">' + icon('edit') + 'Ubah</button>') + '</td></tr>';
     }).join('');
     var noLink = d.channels.filter(function (c) { return !c.link; }).length;
-    return '<div class="row between mb wrap"><p class="small muted grow">' + d.channels.length + ' channel · ' + noLink + ' belum ada link. Views semua channel ber-link diperbarui otomatis tiap jam, termasuk channel yang baru ditambahkan.</p>' +
-      ed('<button class="btn ghost" data-act="transfer-modal">' + icon('users') + 'Alihkan channel</button> <button class="btn" data-act="edit-channel" data-key="">' + icon('plus') + 'Tambah channel</button>') + '</div>' +
+    return channelReqCard() + '<div class="row between mb wrap"><p class="small muted grow">' + d.channels.length + ' channel · ' + noLink + ' belum ada link. Views semua channel ber-link diperbarui otomatis tiap jam, termasuk channel yang baru ditambahkan.</p>' +
+      ed('<button class="btn ghost" data-act="chg-open" data-admin="1">' + icon('yt') + 'Tambah / lepas banyak channel</button> <button class="btn ghost" data-act="transfer-modal">' + icon('users') + 'Alihkan channel</button> <button class="btn" data-act="edit-channel" data-key="">' + icon('plus') + 'Tambah channel</button>') + '</div>' +
       '<div class="card pad-0"><div class="table-wrap"><table class="table"><thead><tr><th>Channel</th><th>Divisi</th><th>Karyawan</th><th>Target / mode KPI</th><th>YouTube</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }
+  /* ---- 1.13: usulan perubahan channel (staff mengusulkan sekaligus, manager menyetujui sekali klik) ---- */
+  var STOP_REASONS = { SELESAI: 'Selesai / done', DIHAPUS: 'Channel dihapus', TIDAK_LANJUT: 'Tidak dilanjutkan', LAINNYA: 'Lainnya' };
+  function chReqs() { return D().channelRequests || []; }
+  function pendingChReqs(name) { return chReqs().filter(function (r) { return r.status === 'PENDING' && (!name || r.employee === name); }); }
+  function extractLinks(text) {
+    var out = [], seen = {};
+    (String(text || '').match(/(?:https?:\/\/)?(?:www\.|m\.)?youtu[^\s)<>"']+/gi) || []).forEach(function (l) {
+      l = l.replace(/[.,;:!]+$/, '');
+      if (!/^https?:\/\//i.test(l)) l = 'https://' + l;
+      var k = l.replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
+      if (!seen[k]) { seen[k] = 1; out.push(l); }
+    });
+    return out;
+  }
+  function isChannelLink(l) { return /\/channel\/UC[\w-]{20,}|\/@[^\/?#\s]+|\/user\/[^\/?#\s]+|\/c\/[^\/?#\s]+/.test(l); }
+  function linkName(l) {
+    var s = String(l || ''); try { s = decodeURIComponent(s); } catch (e) { }
+    var m = s.match(/\/@([^\/?#\s]+)/) || s.match(/\/(?:user|c)\/([^\/?#\s]+)/);
+    if (m) return m[1];
+    m = s.match(/\/channel\/(UC[\w-]{20,})/);
+    return m ? 'Channel ' + m[1].slice(-6) : 'Channel baru';
+  }
+  /** Pengaturan awal channel baru seseorang: meniru penugasannya yang sekarang. */
+  function defaultAssign(name) {
+    var best = null;
+    D().channels.forEach(function (c) { membersOf(c).forEach(function (m) { if (m.name === name && !best) best = m; }); });
+    if (!best) D().channels.forEach(function (c) { (c.pastMembers || []).forEach(function (m) { if (up(m.name) === name && !best) best = { label: m.label, mode: up(m.mode) === 'PROGRESS' ? 'PROGRESS' : 'COUNT', target: Number(m.target) || 0 }; }); });
+    best = best || { label: '', mode: 'COUNT', target: 1 };
+    return { label: best.label || '', mode: best.mode === 'PROGRESS' ? 'PROGRESS' : 'COUNT', target: best.mode === 'PROGRESS' ? '' : Math.round((Number(best.target) || 0) * 100) / 100 };
+  }
+  function chgButton(cls, label) { return iMustAttend() && !isViewer() ? '<button class="btn ' + (cls || 'ghost') + '" data-act="chg-open">' + icon('edit') + (label || 'Perbarui daftar channel saya') + '</button>' : ''; }
+  function myChReqNotice() {
+    var n = pendingChReqs(S.user.name).length;
+    return n ? '<div class="notice small mb">' + icon('clock').replace('<svg ', '<svg width="14" height="14" style="vertical-align:-2px" ') + ' <span>' + n + ' usulan perubahan channel menunggu persetujuan manager.</span></div>' : '';
+  }
+  function channelChangeModal(name) {
+    var who = isAdmin() && name ? name : S.user.name, t = today();
+    var st = S.chg && S.chg.name === who ? S.chg : (S.chg = { name: who, text: '', label: defaultAssign(who).label, stop: {} });
+    var mine = D().channels.filter(function (c) { return c.employees.indexOf(who) >= 0; });
+    var pend = pendingChReqs(who), pendStop = {}, pendAdd = pend.filter(function (r) { return r.kind === 'ADD'; });
+    pend.forEach(function (r) { if (r.kind === 'STOP') pendStop[r.channel] = r; });
+    var cancelBtn = function (r) { return '<button type="button" class="btn ghost sm" data-act="chg-cancel" data-id="' + esc(r.id) + '">' + icon('x') + 'Batalkan</button>'; };
+    var cur = mine.length ? mine.map(function (c) {
+      var p = pendStop[c.key];
+      return '<div class="chg-row">' + avatar(c, 'sm') + '<div class="col grow"><span class="bold ellipsis">' + esc(chTitle(c)) + '</span>' + (chTitle(c) !== c.name ? '<span class="xs muted ellipsis">' + esc(c.name) + '</span>' : '') + '</div>' +
+        (p ? '<span class="badge st-warning">' + icon('clock') + 'Menunggu: ' + esc(STOP_REASONS[p.reason] || 'dilepas') + '</span>' + cancelBtn(p)
+          : '<select class="input chg-stop" data-key="' + esc(c.key) + '" style="width:auto;max-width:100%"><option value="">Masih jalan</option>' + Object.keys(STOP_REASONS).map(function (k) { return '<option value="' + k + '"' + (st.stop[c.key] === k ? ' selected' : '') + '>Sudah tidak jalan: ' + STOP_REASONS[k] + '</option>'; }).join('') + '</select>') + '</div>';
+    }).join('') : '<div class="muted small">Belum ada channel yang dipegang.</div>';
+    var people = isAdmin() ? '<div class="field"><label>Untuk</label><select class="input" data-change="chg-name">' + [S.user.name].concat(activeEmployees().map(function (e) { return e.name; }).filter(function (n) { return n !== S.user.name; })).map(function (n) {
+      return '<option value="' + esc(n) + '"' + (n === who ? ' selected' : '') + '>' + (n === S.user.name ? 'Saya sendiri' : esc(cap(n))) + '</option>'; }).join('') + '</select></div>' : '';
+    openModal({
+      title: 'Perbarui daftar channel' + (who !== S.user.name ? ' · ' + esc(cap(who)) : ''), wide: true,
+      body: people +
+        '<h3 class="mb">Channel yang dipegang sekarang</h3><div class="chg-list">' + cur + '</div>' +
+        '<h3 class="mt mb">Channel baru</h3>' +
+        (pendAdd.length ? '<div class="chg-list mb">' + pendAdd.map(function (r) { return '<div class="chg-row"><div class="stat-icon">' + icon('yt') + '</div><div class="col grow"><span class="bold ellipsis" translate="no">' + esc(r.title || linkName(r.link)) + '</span><span class="xs muted ellipsis" translate="no">' + esc(r.link) + '</span></div><span class="badge st-warning">' + icon('clock') + 'Menunggu persetujuan</span>' + cancelBtn(r) + '</div>'; }).join('') + '</div>' : '') +
+        '<div class="field"><label>Tempel link channel YouTube (boleh banyak sekaligus)</label><textarea class="input" id="chg-links" rows="4" translate="no" placeholder="https://youtube.com/@channelpertama&#10;https://www.youtube.com/channel/UC...">' + esc(st.text) + '</textarea>' +
+        '<div class="hint" id="chg-found">Satu link per baris, atau tempel langsung pesan yang berisi link-linknya. Nama channel diambil otomatis dari YouTube.</div></div>' +
+        '<div class="field"><label>Jenis video <span class="muted">(opsional)</span></label><input class="input" id="chg-label" maxlength="60" value="' + esc(st.label) + '" placeholder="Misal: Long-form, Shorts"></div>' +
+        '<div class="notice small">' + (isAdmin() ? 'Usulan masuk ke Admin → Channel untuk disetujui (target & cara hitung diatur di sana).' : 'Usulan dikirim ke manager. Daftar channel & target KPI-mu berubah setelah disetujui; channel lama tetap dihitung sampai hari sebelum disetujui.') + '</div>',
+      foot: '<button class="btn ghost" data-act="modal-close">Batal</button><button class="btn" id="chg-send" data-act="chg-submit">' + icon('check') + 'Kirim usulan</button>',
+      onClose: function () { },
+      mount: function (m) {
+        var ta = $('#chg-links', m), info = $('#chg-found', m);
+        function upd() {
+          st.text = ta.value; st.label = $('#chg-label', m).value;
+          var links = extractLinks(ta.value), ok = links.filter(isChannelLink), bad = links.length - ok.length;
+          if (!ta.value.trim()) return;
+          info.textContent = I18N.tr(ok.length + ' link channel terdeteksi') + (bad ? ' · ' + I18N.tr(bad + ' link bukan link channel (akan dilewati)') : '');
+          info.className = 'hint' + (ok.length ? ' up bold' : ' down');
+        }
+        ta.addEventListener('input', upd); $('#chg-label', m).addEventListener('input', upd);
+        $$('.chg-stop', m).forEach(function (s) { s.addEventListener('change', function () { st.stop[s.dataset.key] = s.value; }); });
+        upd();
+      }
+    });
+  }
+  function chReqBanner() {
+    var n = pendingChReqs().length;
+    return isAdmin() && n ? '<a class="remind-banner" href="#/admin" data-act="admin-tab" data-v="channels">' + icon('yt') + '<div class="grow"><b>' + n + ' usulan perubahan channel</b> menunggu persetujuanmu</div><span class="btn sm">Tinjau</span></a>' : '';
+  }
+  /** Admin → Channel: daftar usulan per karyawan, disetujui / ditolak sekaligus. */
+  function channelReqCard() {
+    var pend = pendingChReqs();
+    if (!pend.length) return '';
+    var by = {}, order = [];
+    pend.forEach(function (r) { if (!by[r.employee]) { by[r.employee] = []; order.push(r.employee); } by[r.employee].push(r); });
+    var groups = order.map(function (n) {
+      var list = by[n].slice().sort(function (a, b) { return (a.kind === 'STOP' ? 0 : 1) - (b.kind === 'STOP' ? 0 : 1); }), def = defaultAssign(n);
+      var nAdd = list.filter(function (r) { return r.kind === 'ADD'; }).length, nStop = list.length - nAdd;
+      var items = list.map(function (r) {
+        var chk = ed('<input type="checkbox" class="chreq-chk" checked aria-label="Pilih usulan">');
+        var when = r.created ? '<span class="xs muted nowrap">' + esc(relTime(r.created)) + '</span>' : '';
+        if (r.kind === 'STOP') {
+          var c = channelByKey(r.channel);
+          return '<div class="chreq-item" data-id="' + esc(r.id) + '" data-kind="STOP">' + chk + '<span class="badge st-critical">Lepas</span><div class="col grow"><span class="bold ellipsis">' + esc(c ? chTitle(c) : r.channel) + '</span>' +
+            '<span class="xs text-2">' + esc(STOP_REASONS[r.reason] || 'Dilepas') + (r.note ? ' · <span translate="no">' + esc(r.note) + '</span>' : '') + '</span></div>' + when + '</div>';
+        }
+        return '<div class="chreq-item" data-id="' + esc(r.id) + '" data-kind="ADD">' + chk + '<span class="badge st-good">Baru</span><div class="col grow" style="gap:6px">' +
+          (isAdmin() ? '<input class="input" data-f="name" translate="no" value="' + esc(r.title || linkName(r.link)) + '" aria-label="Nama channel">' : '<span class="bold" translate="no">' + esc(r.title || linkName(r.link)) + '</span>') +
+          '<a class="xs ellipsis" translate="no" href="' + esc(r.link) + '" target="_blank" rel="noopener">' + esc(r.link) + '</a>' +
+          (r.note ? '<span class="xs" style="color:var(--warning-text)">' + icon('alert').replace('<svg ', '<svg width="12" height="12" style="vertical-align:-2px" ') + ' <span translate="no">' + esc(r.note) + '</span></span>' : '') +
+          (isAdmin() ? '<div class="row wrap" style="gap:6px"><input class="input" data-f="label" style="width:150px" value="' + esc(r.label || def.label) + '" placeholder="Jenis video" aria-label="Jenis video">' +
+            '<select class="input" data-f="mode" style="width:auto" aria-label="Cara hitung KPI"><option value="COUNT"' + (def.mode === 'COUNT' ? ' selected' : '') + '>Jumlah video</option><option value="PROGRESS"' + (def.mode === 'PROGRESS' ? ' selected' : '') + '>Progres proyek</option></select>' +
+            '<label class="row xs muted" style="gap:6px">Target / ' + periodWord() + ' <input class="input" data-f="target" type="number" min="0" max="1000" step="0.5" style="width:84px" value="' + esc(def.target === '' ? '' : def.target) + '"></label></div>' : '') +
+          '</div>' + when + '</div>';
+      }).join('');
+      return '<div class="chreq-group" data-emp="' + esc(n) + '"><div class="row between wrap" style="gap:8px"><div class="row">' + personAvatar(n, 'sm') + '<div class="col"><span class="bold">' + esc(cap(n)) + '</span><span class="xs muted">' + (nAdd ? nAdd + ' channel baru' : '') + (nAdd && nStop ? ' · ' : '') + (nStop ? nStop + ' dilepas' : '') + '</span></div></div>' +
+        ed('<div class="row"><button class="btn danger sm" data-act="chreq-apply" data-reject="1">' + icon('x') + 'Tolak</button><button class="btn sm" data-act="chreq-apply">' + icon('check') + 'Setujui</button></div>') + '</div>' + items + '</div>';
+    }).join('');
+    return '<div class="card mb" id="chreq-card"><div class="card-head"><h2 class="row">' + icon('yt') + 'Usulan perubahan channel</h2><span class="sub">' + pend.length + ' usulan dari ' + order.length + ' orang</span></div>' +
+      '<p class="small text-2 mb">Yang dicentang akan diterapkan: channel baru dibuat (nama dari YouTube) dan langsung masuk target orang itu mulai hari ini; channel yang dilepas tetap dihitung sampai kemarin dan barisnya tidak dihapus.</p>' + groups +
+      (order.length > 1 ? ed('<div class="row mt" style="justify-content:flex-end"><button class="btn" data-act="chreq-apply" data-all="1">' + icon('check') + 'Setujui semua yang dicentang</button></div>') : '') + '</div>';
+  }
+
   function channelModal(key) {
     var c = key ? channelByKey(key) : null, isNew = !c;
     c = c || { name: '', type: 'DEV CHANNEL', link: '', indicator: 'PRODUCTION', target: 2, notes: '', employees: [], minDuration: 0, kpiMode: 'COUNT' };
@@ -3272,6 +3416,50 @@
     'vid-sort': function (el) { S.vid.sort = el.dataset.v; render(); },
     'vid-kind': function (el) { S.vid.kind = el.dataset.v; render(); },
     'reload-yt': function () { toast('Memuat data YouTube…'); loadYT(); },
+    'chg-open': function (el) {
+      if (!backendOk('1.13.0', 'Server (Apps Script) belum versi 1.13.0. Deploy backend terbaru dulu.')) return;
+      S.chg = null; channelChangeModal(el.dataset.admin ? S.user.name : '');
+    },
+    'chg-cancel': function (el) {
+      el.disabled = true;
+      API.call('cancelChannelRequest', { id: el.dataset.id }).then(function () {
+        D().channelRequests = chReqs().filter(function (r) { return r.id !== el.dataset.id; });
+        toast('Usulan dibatalkan.'); var who = S.chg && S.chg.name; closeModal(); channelChangeModal(who); render();
+      }).catch(function (e) { el.disabled = false; handleErr(e); });
+    },
+    'chg-submit': function (el) {
+      var st = S.chg; if (!st) return;
+      var links = extractLinks(st.text).filter(isChannelLink);
+      var stop = Object.keys(st.stop).filter(function (k) { return st.stop[k]; }).map(function (k) { return { key: k, reason: st.stop[k] }; });
+      if (!links.length && !stop.length) return toast(st.text.trim() ? 'Tidak ada link channel YouTube yang dikenali.' : 'Belum ada perubahan: tempel link channel baru atau tandai channel yang sudah tidak jalan.', 'error');
+      el.disabled = true; el.innerHTML = '<span class="spinner"></span> Mengirim…';
+      API.call('submitChannelChanges', { name: st.name === S.user.name ? '' : st.name, add: links, stop: stop, label: st.label }).then(function (r) {
+        S.chg = null; closeModal();
+        toast(r.added + ' usulan terkirim ✓' + (isAdmin() ? '' : ' Menunggu persetujuan manager'));
+        if (isAdmin()) { S.adminTab = 'channels'; if (route().name !== 'admin') go('admin'); }
+        loadData(true);
+      }).catch(function (e) { el.disabled = false; el.innerHTML = icon('check') + 'Kirim usulan'; handleErr(e); });
+    },
+    'chreq-apply': function (el) {
+      var scope = el.dataset.all ? $('#chreq-card') : el.closest('.chreq-group'), reject = !!el.dataset.reject;
+      var items = $$('.chreq-item', scope).filter(function (x) { var c = $('.chreq-chk', x); return c && c.checked; }).map(function (x) {
+        var g = function (f) { var i = $('[data-f="' + f + '"]', x); return i ? i.value : undefined; };
+        return { id: x.dataset.id, approve: !reject, name: g('name'), label: g('label'), mode: g('mode'), target: g('target') };
+      });
+      if (!items.length) return toast('Centang minimal satu usulan.', 'error');
+      var go2 = function () {
+        $$('[data-act="chreq-apply"]').forEach(function (b) { b.disabled = true; });
+        el.innerHTML = '<span class="spinner"></span> ' + (reject ? 'Menolak…' : 'Menerapkan…');
+        API.call('reviewChannelRequests', { items: items }).then(function (r) {
+          var bad = (r.results || []).filter(function (x) { return !x.ok; });
+          toast(reject ? items.length + ' usulan ditolak.' : r.applied + ' perubahan channel diterapkan ✓' + (bad.length ? ' · ' + bad.length + ' gagal' : ''), bad.length ? 'error' : '');
+          if (bad.length) openModal({ title: 'Sebagian usulan gagal diterapkan', body: '<ul class="small" style="margin:0;padding-left:18px">' + bad.map(function (x) { return '<li>' + esc(cap(x.employee || '')) + ': ' + esc(x.message) + '</li>'; }).join('') + '</ul><p class="small muted mt">Usulan yang gagal tetap ada di daftar. Perbaiki lalu setujui lagi.</p>' });
+          loadData(true); if (!reject) loadYT(true);
+        }).catch(function (e) { $$('[data-act="chreq-apply"]').forEach(function (b) { b.disabled = false; }); handleErr(e); render(); });
+      };
+      if (reject) confirmBox('Tolak ' + items.length + ' usulan?', 'Daftar channel karyawan tidak berubah.', 'Tolak', true).then(function (ok) { if (ok) go2(); });
+      else go2();
+    },
     'sync-yt': function () {
       S.syncing = true; render(); toast('Sinkron YouTube berjalan, bisa 1–2 menit…');
       API.call('syncYouTube').then(function (y) {
@@ -3299,6 +3487,8 @@
     'att-tab': function (el, ev) { if (ev) ev.preventDefault(); S.attTab = el.dataset.v; if (route().name !== 'attendance') go('attendance'); else render(); },
     'pf-type': function (el) { S.pf.type = el.dataset.v; if (S.pf.type !== 'SAKIT') S.pf.attachment = null; render(); },
     'pf-remove-file': function () { S.pf.attachment = null; render(); },
+    'att-mode': function (el) { S.attMode = el.dataset.v; S.attMonth = ''; render(); },
+    'recap-mode': function (el) { S.recapMode = el.dataset.v; S.recapMonth = ''; render(); },
     'pf-footage': function () {
       var t = today();
       S.pf = { type: 'CARI_FOOTAGE', from: t, to: t, time: '', reason: '', name: '', attachment: null };
@@ -4001,6 +4191,7 @@
     'ch-sort': function (el) { S.ch.sort = el.value; render(); },
     'att-month': function (el) { S.attMonth = el.value; render(); },
     'recap-month': function (el) { S.recapMonth = el.value; render(); },
+    'chg-name': function (el) { S.chg = null; closeModal(); channelChangeModal(el.value); },
     'att-date': function (el) { S.attDate = el.value || today(); render(); },
     'ch-q': function (el) { S.ch.q = el.value; var pos = el.selectionStart; render(); var i = $('[data-change="ch-q"]'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (e) { } } },
     'rapor-month': function (el) { S.rapor.month = el.value; render(); },

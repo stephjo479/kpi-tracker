@@ -3,9 +3,12 @@
  * Setiap kali kamu mengubah file aplikasi (html/css/js), naikkan APP_VERSION
  * dan tulis catatannya. Perangkat karyawan akan melihat tombol "Perbarui".
  */
-var APP_VERSION = '1.12.0';
-var APP_RELEASE_DATE = '2026-12-02';
+var APP_VERSION = '1.13.0';
+var APP_RELEASE_DATE = '2026-12-03';
 var APP_RELEASE_NOTES = [
+  'Perbarui daftar channel sendiri: di Beranda → "Perbarui daftar", tempel link channel YouTube baru (boleh banyak sekaligus, boleh langsung tempel pesan berisi link) dan tandai channel yang sudah tidak jalan. Setelah disetujui manager, daftar channel & target KPI-mu langsung menyesuaikan.',
+  'Untuk manager: semua usulan muncul di Admin → Channel dan bisa disetujui sekaligus dengan satu klik. Channel baru dibuat otomatis (nama dari YouTube), channel lama dilepas dengan riwayat sehingga KPI hari-hari sebelumnya tidak berubah.',
+  'Absensi per periode gajian: di Absensi, pilih "Periode gajian" untuk melihat keterlambatan & denda dari tanggal gajian bulan lalu sampai sehari sebelum gajian berikutnya. Skor KPI tetap dihitung per bulan kalender.',
   'Konsistensi harian & streak: Beranda sekarang menampilkan berapa hari berturut-turut kamu capai target dan berapa hari capai target bulan ini. Konsistensi ikut dihitung di skor KPI (bobot awal 20%), jadi capai target setiap hari lebih bernilai daripada mengejar di akhir minggu.',
   'Pengingat lapor: sesudah jam 16.00, aplikasi mengingatkan bila kamu belum lapor atau belum capai target hari itu. Aktifkan notifikasinya di Pengaturan → Pengingat lapor. Bila emailmu didaftarkan manager, pengingat juga dikirim lewat email.',
   'Untuk manager: ringkasan harian lewat email setiap hari kerja jam 18.00 (siapa belum lapor, di bawah target, belum presensi, terlambat, cari footage), kolom Konsistensi di halaman KPI & Rapor, dan pengaturannya di Admin → Pengaturan.',

@@ -408,3 +408,17 @@ html[lang="ko"][data-skin="manga"] h1, html[lang="ko"][data-skin="manga"] h2, ht
 [data-skin="minimal"][data-mode] .cons-streak { border-radius: 8px; }
 [data-skin="minimal"][data-mode] .cons-streak .v { font-weight: 600; }
 [data-skin="minimal"][data-mode] .cons-dot { width: 12px; height: 12px; border-radius: 3px; }
+
+/* =========================================================
+   1.13: usulan perubahan channel (semua gaya)
+   ========================================================= */
+.chg-list { display: flex; flex-direction: column; }
+.chg-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); min-width: 0; flex-wrap: wrap; }
+.chg-row:last-child { border-bottom: 0; }
+.chg-row > .col { min-width: 140px; }
+.chreq-group { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; margin-top: 10px; background: var(--surface-2); }
+.chreq-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0 0; margin-top: 10px; border-top: 1px dashed var(--border-strong); min-width: 0; }
+.chreq-item > .col { min-width: 0; }
+.chreq-item .chreq-chk { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--accent); flex-shrink: 0; }
+.chreq-item .input { padding: 7px 10px; font-size: 14px; }
+[data-skin="manga"][data-mode] .chreq-group { border: 2px solid var(--ink); }

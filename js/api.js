@@ -13,7 +13,7 @@ var API = (function () {
   /** Aksi baca: aman diulang otomatis bila koneksi putus / server sibuk. */
   var READ = { getData: 1, getYouTube: 1, getHistory: 1, publicInfo: 1, ping: 1, login: 1, getAudit: 1, getAttendanceDetail: 1, getAttendancePhoto: 1, getAttachment: 1 };
   /** Aksi yang memang lama di server (sinkron YouTube, backup, kirim email). */
-  var SLOW = { syncYouTube: 1, backupNow: 1, sendWeeklyTest: 1, sendDailyTest: 1, sendReminderTest: 1, purgeTrialData: 1 };
+  var SLOW = { syncYouTube: 1, backupNow: 1, sendWeeklyTest: 1, sendDailyTest: 1, reviewChannelRequests: 1, submitChannelChanges: 1, sendReminderTest: 1, purgeTrialData: 1 };
   function isOffline() { return typeof navigator !== 'undefined' && navigator.onLine === false; }
   function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
   function err(msg, extra) { var e = new Error(msg); Object.keys(extra || {}).forEach(function (k) { e[k] = extra[k]; }); return e; }
