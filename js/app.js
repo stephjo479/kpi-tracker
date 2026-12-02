@@ -299,7 +299,7 @@
   /** Nilai CONFIG yang terlanjur diubah Google Sheets jadi jam/tanggal ("Sat Dec 30 1899 09:00:00 …") → "09:00" / "2026-10-12". */
   function normCfg(o) {
     if (!o) return o;
-    ['WORK_START', 'WORK_END'].forEach(function (k) {
+    ['WORK_START', 'WORK_END', 'FOOTAGE_MAX_TIME'].forEach(function (k) {
       if (o[k] == null || o[k] === '') return;
       var m = String(o[k]).match(/(\d{1,2})[:.](\d{2})/);
       if (m) o[k] = ('0' + m[1]).slice(-2) + ':' + m[2];
@@ -383,9 +383,35 @@
     Store.set('theme', t);
     if (t === 'system') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', t);
+    applyLook();
     render();
   }
   function effectiveDark() { var t = theme(); return t === 'dark' || (t === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); }
+  /** 1.11: gaya tampilan (skin). Terang/Gelap tetap berlaku di setiap gaya. */
+  var SKINS = [
+    ['classic', 'Klasik', 'Tampilan bawaan: cerah & ceria'],
+    ['sky', 'Langit', 'Langit biru & awan ala anime'],
+    ['manga', 'Manga', 'Komik: garis tinta tebal & halftone'],
+    ['minimal', 'Minimalis', 'Bersih, tenang, tanpa hiasan']
+  ];
+  function skin() { var k = Store.get('skin'); return SKINS.some(function (x) { return x[0] === k; }) ? k : 'classic'; }
+  function applyLook() {
+    var el = document.documentElement, k = skin();
+    if (k === 'classic') el.removeAttribute('data-skin'); else el.setAttribute('data-skin', k);
+    el.setAttribute('data-mode', effectiveDark() ? 'dark' : 'light');
+    var bg = getComputedStyle(el).getPropertyValue('--bar').trim() || getComputedStyle(el).getPropertyValue('--bg').trim();
+    $$('meta[name="theme-color"]').forEach(function (m) { if (bg) { m.removeAttribute('media'); m.setAttribute('content', bg); } });
+  }
+  function setSkin(k) { Store.set('skin', k === 'classic' ? null : k); applyLook(); render(); }
+  function skinPicker() {
+    var cur = skin();
+    return '<div class="skin-grid">' + SKINS.map(function (x) {
+      return '<button type="button" class="skin-card' + (cur === x[0] ? ' active' : '') + '" data-act="skin" data-v="' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' +
+        '<span class="skin-prev skin-prev-' + x[0] + '" aria-hidden="true"><i></i><b></b><u></u></span>' +
+        '<span class="skin-name">' + x[1] + '</span><span class="skin-desc">' + x[2] + '</span></button>';
+    }).join('') + '</div>';
+  }
+  function heroRing() { return { color: getCss('--hero-ring') || (effectiveDark() ? getCss('--accent') : '#ffffff'), track: getCss('--hero-ring-track') || (effectiveDark() ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.25)') }; }
 
   /* ---------------- UPDATER ---------------- */
   var Updater = {
@@ -666,7 +692,7 @@
     var yt = ytTotals(mine);
     var uploadsToday = mine.reduce(function (s, c) { return s + uploadsIn(c, t, t); }, 0);
 
-    var hero = '<div class="hero"><div class="hero-grid"><div class="ring-wrap">' + Charts.ring(score == null ? 0 : score / 100, { size: 132, stroke: 12, color: effectiveDark() ? getCss('--accent') : '#ffffff', track: effectiveDark() ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.25)' }) +
+    var hero = '<div class="hero"><div class="hero-grid"><div class="ring-wrap">' + Charts.ring(score == null ? 0 : score / 100, { size: 132, stroke: 12, color: heroRing().color, track: heroRing().track }) +
       '<div class="ring-label"><div class="v num">' + (score == null ? '—' : score) + '</div><div class="l">Skor KPI</div></div></div>' +
       '<div><div class="sub small">' + esc(fmtDay(t)) + '</div><h1 style="margin:4px 0 2px">' + greet() + ', ' + esc(cap(u.name)) + '</h1>' +
       '<div class="sub">' + (monthK ? 'Bulan ini: ' + esc(monthK.grade.label) + ' · ' + fmtN(monthK.actual) + unitPct(monthK) + ' dari ' + fmtN(monthK.target) + unitPct(monthK) + ' target' : 'Belum ada channel yang ditugaskan.') + '</div>' +
@@ -702,11 +728,55 @@
     var tv = topVideos(mine, 5);
     var myReports = D().reports.filter(function (r) { return r.employee === u.name; }).sort(sortReports).slice(0, 5);
 
-    return presenceCard() + hero + myTasksCard() + tiles +
+    return presenceCard() + reportReminder(todayK) + hero + consistencyCard(u.name, monthK) + myTasksCard() + tiles +
       '<div class="grid grid-main mt"><div class="card"><div class="card-head"><h2>Channel saya hari ini</h2><a class="small" href="#/channels">Lihat semua</a></div><div class="list">' + chList + '</div></div>' +
       '<div class="card"><div class="card-head"><h2>Video naik (24 jam)</h2></div><div class="list">' + (tv.length ? tv.map(function (x) { return videoRow(x, true); }).join('') : emptyYT()) + '</div></div></div>' +
       '<div class="card mt"><div class="card-head"><h2>Laporan terakhir</h2><a class="small" href="#/report">Buka laporan</a></div>' + reportList(myReports, false) + '</div>' +
       teamStrip() + installHint();
+  }
+
+  /* ---- 1.12: konsistensi harian, streak & pengingat lapor ---- */
+  function consOf(e) { return e && e.consist && (e.consist.days || Object.keys(e.consist.map || {}).length) ? e.consist : null; }
+  function consLine(e) { var c = consOf(e); return c && c.days ? c.hit + ' dari ' + c.days + ' hari capai target' : ''; }
+  function consistencyCard(name, monthK) {
+    var k = kpiPeriod('last30').list.filter(function (e) { return e.name === name; })[0];
+    var c = consOf(k), m = consOf(monthK);
+    if (!c) return '';
+    var days = Object.keys(c.map).sort().slice(-14);
+    var dots = days.map(function (d) {
+      var st = c.map[d], lbl = st === 'HIT' ? 'capai target' : st === 'MISS' ? 'tidak capai target' : 'hari ini, belum capai target';
+      return '<span class="cons-dot ' + st.toLowerCase() + '" title="' + esc(fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + lbl + '"></span>';
+    }).join('');
+    var w = KPI.normalizeConfig(cfg()).weightConsistency;
+    return '<div class="card mt cons-card"><div class="row wrap between" style="gap:14px">' +
+      '<div class="row" style="gap:14px"><div class="cons-streak' + (c.streak ? ' on' : '') + '"><div class="v num">' + c.streak + '</div><div class="l">hari</div></div>' +
+      '<div class="col"><div class="bold">' + (c.streak ? 'Streak capai target' : 'Belum ada streak') + '</div>' +
+      '<div class="small text-2">' + (m && m.days ? 'Bulan ini: ' + consLine(monthK) + ' (' + fmtPct(monthK.consistency) + ')' : 'Capai target hari ini untuk memulai streak.') + '</div>' +
+      '<div class="xs muted">' + (c.best > c.streak ? 'Rekor 30 hari terakhir: ' + c.best + ' hari berturut-turut. ' : '') + (w > 0 ? 'Konsistensi masuk skor KPI (bobot ' + w + '%).' : '') + '</div></div></div>' +
+      '<div class="cons-dots" role="img" aria-label="' + days.length + ' hari bertarget terakhir">' + dots + '</div></div></div>';
+  }
+  function reminderOn() { var v = String(cfg().REPORT_REMINDER_ENABLED == null ? 'TRUE' : cfg().REPORT_REMINDER_ENABLED).trim(); return v === '' || /^(true|ya|yes|1)$/i.test(v); }
+  function reminderHour() { var h = parseInt(cfg().REPORT_REMINDER_HOUR, 10); return h >= 0 && h <= 23 ? h : 16; }
+  /** Banner + notifikasi perangkat untuk karyawan yang belum lapor / belum capai target sesudah jam pengingat. */
+  function reportReminder(todayK) {
+    if (!reminderOn() || !todayK || !todayK.workdays || nowMin() < reminderHour() * 60) return '';
+    var msg, sub = 'Hari yang capai target menjaga streak & konsistensimu.';
+    if (!todayK.reportedDays) msg = 'Kamu belum mengisi laporan hari ini.';
+    else if (!todayK.unit && todayK.target > 0 && todayK.actual + 1e-9 < todayK.target) msg = 'Output hari ini baru ' + fmtN(todayK.actual) + ' dari ' + fmtN(todayK.target) + '.';
+    else return '';
+    try {
+      var key = 'notified_report_' + S.user.name + '_' + today();
+      if (notifSupported() && Notification.permission === 'granted' && !Store.get(key)) { Store.set(key, '1'); showDeviceNotification('⏰ ' + msg, sub, 'report-' + today(), './index.html#/report'); }
+    } catch (e) { }
+    return '<a class="remind-banner" href="#/report">' + icon('bell') + '<div class="grow"><b>' + esc(msg) + '</b><div class="small">' + sub + '</div></div><span class="btn sm">Isi laporan</span></a>';
+  }
+  function notifCard() {
+    if (!notifSupported() || !reminderOn() || !iMustAttend()) return '';
+    var p = Notification.permission;
+    return '<div class="card"><h2 class="mb">Pengingat lapor</h2><p class="small text-2 mb">Sesudah jam ' + hm(reminderHour() * 60) + ', aplikasi mengingatkan bila kamu belum lapor atau belum capai target hari itu. Notifikasi muncul saat aplikasi terbuka atau terpasang di perangkat ini.</p>' +
+      (p === 'granted' ? '<span class="badge st-good">' + icon('check') + 'Notifikasi aktif di perangkat ini</span>'
+        : p === 'denied' ? '<div class="notice warn small">Notifikasi diblokir di browser ini. Izinkan lewat ikon gembok di kolom alamat, lalu muat ulang.</div>'
+          : '<button class="btn ghost" data-act="notif-report">' + icon('bell') + 'Aktifkan notifikasi</button>') + '</div>';
   }
 
   function ytWin() { var h = S.yt && S.yt.windowHours; return h && h < 23 ? h + ' jam' : '24 jam'; }
@@ -734,7 +804,7 @@
     var workday = KPI.isWorkday(t, kcfg);
     var tAch = todayK.summary.achievement;
 
-    var hero = '<div class="hero"><div class="hero-grid"><div class="ring-wrap">' + Charts.ring(tAch == null ? 0 : Math.min(1, tAch), { size: 132, stroke: 12, color: effectiveDark() ? getCss('--accent') : '#ffffff', track: effectiveDark() ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.25)' }) +
+    var hero = '<div class="hero"><div class="hero-grid"><div class="ring-wrap">' + Charts.ring(tAch == null ? 0 : Math.min(1, tAch), { size: 132, stroke: 12, color: heroRing().color, track: heroRing().track }) +
       '<div class="ring-label"><div class="v num">' + (tAch == null ? '—' : Math.round(tAch * 100) + '%') + '</div><div class="l">Output tim hari ini</div></div></div>' +
       '<div><div class="sub small">' + esc(fmtDay(t)) + (workday ? '' : ' · hari libur') + '</div><h1 style="margin:4px 0 2px">' + greet() + ', ' + esc(cap(S.user.name)) + '</h1>' +
       '<div class="sub">Ringkasan tim secara real-time dari laporan harian.</div>' +
@@ -1095,6 +1165,7 @@
     var me = S.user.name;
     var showAtt = res.config.weightAttendance > 0 && attEnabled();
     var showOut = list.some(function (e) { return e.outcome != null; });
+    var showCons = list.some(function (e) { return e.consistency != null; });
     var rows = list.map(function (e, i) {
       return '<tr class="clickable" data-act="kpi-detail" data-name="' + esc(e.name) + '"' + (e.name === me ? ' style="background:var(--accent-soft)"' : '') + '>' +
         '<td class="muted bold num">' + (e.score == null ? '–' : i + 1) + '</td>' +
@@ -1104,10 +1175,11 @@
         '<td class="num">' + fmtPct(e.discipline) + '<div class="xs muted">' + e.reportedDays + '/' + e.workdays + ' hari</div></td>' +
         (showAtt ? '<td class="num">' + fmtPct(e.attendance) + '<div class="xs muted">' + (e.att ? (e.att.late ? e.att.late + '× telat' : '') + (e.att.late && e.att.alpa ? ' · ' : '') + (e.att.alpa ? e.att.alpa + '× alpa' : '') || 'aman' : '') + '</div></td>' : '') +
         (showOut ? '<td class="num">' + fmtPct(e.outcome) + '</td>' : '') +
+        (showCons ? '<td class="num">' + fmtPct(e.consistency) + (consOf(e) && e.consist.days ? '<div class="xs muted">' + e.consist.hit + '/' + e.consist.days + ' hari' + (e.consist.streak > 1 ? ' · streak ' + e.consist.streak : '') + '</div>' : '') + '</td>' : '') +
         '<td class="num"><span class="bold" style="font-size:18px">' + (e.score == null ? '—' : e.score) + '</span></td>' +
         '<td>' + statusBadge(e.grade) + '</td></tr>';
     }).join('');
-    var table = list.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Karyawan</th><th class="num">Target</th><th class="num">Aktual</th><th>Capaian</th><th class="num">Disiplin</th>' + (showAtt ? '<th class="num">Kehadiran</th>' : '') + (showOut ? '<th class="num" title="Pertumbuhan views & subscriber dibanding target bulanan channel">Hasil channel</th>' : '') + '<th class="num">Skor</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+    var table = list.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Karyawan</th><th class="num">Target</th><th class="num">Aktual</th><th>Capaian</th><th class="num">Disiplin</th>' + (showAtt ? '<th class="num">Kehadiran</th>' : '') + (showOut ? '<th class="num" title="Pertumbuhan views & subscriber dibanding target bulanan channel">Hasil channel</th>' : '') + (showCons ? '<th class="num" title="Hari kerja yang jumlah laporannya mencapai target hari itu ÷ hari bertarget">Konsistensi</th>' : '') + '<th class="num">Skor</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
       : '<div class="empty">' + icon('kpi') + '<div>Tidak ada data KPI untuk filter ini.</div></div>';
 
     var c = res.config;
@@ -1120,6 +1192,7 @@
         '<b>Skor KPI</b> = capaian (maks. 100%) × ' + c.weightOutput + '% + disiplin laporan × ' + c.weightDiscipline + '% + kehadiran × ' + c.weightAttendance + '%.<br>'
         : '<b>Skor KPI</b> = capaian (maks. 100%) × ' + c.weightOutput + '% + disiplin × ' + c.weightDiscipline + '%.<br>') +
       (c.weightOutcome > 0 ? '<b>Hasil channel</b> (khusus channel yang diberi target views / subscriber per bulan) = pertumbuhan views & subscriber ÷ target yang dibagi rata per hari, maks. 150% per channel. Masuk ke skor dengan bobot ' + c.weightOutcome + '%.<br>' : '') +
+      (c.weightConsistency > 0 ? '<b>Konsistensi harian</b> (khusus pekerjaan yang dinilai dari jumlah per hari) = hari yang capai target ÷ hari bertarget. Hari ini baru dihitung setelah target tercapai atau harinya lewat; hari izin/sakit/cuti tidak dihitung. Masuk ke skor dengan bobot ' + c.weightConsistency + '%.<br>' : '') +
       'Hari kerja: ' + c.workDays.map(function (d) { return ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'][d - 1]; }).join(', ') + '. Status: ≥90 Sangat baik · ≥75 Baik · ≥60 Cukup · &lt;60 Perlu perhatian.<br>' +
       '<b>Manager & bos tidak masuk peringkat KPI</b>, tetapi channel yang mereka pegang tetap dipantau views-nya.' +
       (isAdmin() ? '<br><span class="muted">Ubah bobot, hari kerja & arti target di Admin → Pengaturan.</span>' : '') + '</div></details>';
@@ -1156,6 +1229,7 @@
         (e.att ? '<div class="stat"><div class="label">Kehadiran</div><div class="value num">' + fmtPct(e.attendance) + '</div><div class="xs muted">' + e.att.onTime + ' tepat · ' + e.att.late + ' telat · ' + e.att.alpa + ' alpa · denda Rp ' + fmtN(e.att.fines) + '</div></div>'
           : '<div class="stat"><div class="label">Periode</div><div class="bold">' + esc(fmtDate(res.from)) + ' – ' + esc(fmtDate(res.to)) + '</div></div>') + '</div>' +
         (e.excusedDays ? '<div class="notice small mt">' + e.excusedDays + ' hari izin/sakit/cuti yang disetujui tidak dihitung dalam target periode ini.</div>' : '') +
+        (e.consistency != null ? '<div class="notice small mt"><span>Konsistensi harian:</span> <b>' + fmtPct(e.consistency) + '</b> <span>— ' + consLine(e) + ' · streak ' + e.consist.streak + ' hari · terpanjang ' + e.consist.best + ' hari.</span></div>' : '') +
         (e.outcome != null ? '<div class="notice small mt">' + icon('trend').replace('<svg ', '<svg width="14" height="14" style="vertical-align:-2px" ') + ' <span>Hasil channel:</span> <b>' + fmtPct(e.outcome) + '</b> <span>— pertumbuhan views & subscriber dibanding target bulanan.</span></div>' : '') +
         '<div class="card-head mt"><h3>Output harian</h3><div class="legend"><span><i style="background:var(--accent)"></i>Aktual</span><span><i class="dash"></i>Target</span></div></div><div id="kpi-chart"></div>' +
         '<h3 class="mt mb">Per channel</h3><div class="table-wrap"><table class="table"><thead><tr><th>Channel</th><th class="num">Target</th><th class="num">Aktual</th><th class="num">Capaian</th><th class="num" title="Video yang terdeteksi terbit di YouTube pada periode ini (yang memenuhi durasi minimal channel)">Upload YT</th>' + (anyOut ? '<th class="num">Hasil channel</th>' : '') + '</tr></thead><tbody>' + chRows + '</tbody></table></div>' + workDetailHtml(e.name, res.from, res.effTo < res.from ? res.from : res.effTo),
@@ -1373,7 +1447,8 @@
     SAKIT: { label: 'Sakit' },
     CUTI: { label: 'Cuti' },
     PULANG_AWAL: { label: 'Izin pulang awal' },
-    DINAS_LUAR: { label: 'Dinas luar / WFH' }
+    DINAS_LUAR: { label: 'Dinas luar / WFH' },
+    CARI_FOOTAGE: { label: 'Izin cari footage' }
   };
   var PERM_STATUS = { PENDING: ['st-warning', 'Menunggu'], APPROVED: ['st-good', 'Disetujui'], REJECTED: ['st-critical', 'Ditolak'] };
   var EXCUSE = ['TIDAK_MASUK', 'SAKIT', 'CUTI'];
@@ -1404,6 +1479,15 @@
   function permsOf(name) { return (D().permissions || []).filter(function (p) { return p.name === name; }); }
   function permFor(name, date, type) { return permsOf(name).filter(function (p) { return p.type === type && p.from <= date && (p.to || p.from) >= date && p.status !== 'REJECTED'; })[0] || null; }
   function excuseFor(name, date) { return permsOf(name).filter(function (p) { return p.status === 'APPROVED' && EXCUSE.indexOf(p.type) >= 0 && p.from <= date && (p.to || p.from) >= date; })[0] || null; }
+  /** 1.11: izin cari footage yang berlaku (tidak ditolak) pada tanggal itu. */
+  function footageFor(name, date) { return permFor(name, date, 'CARI_FOOTAGE'); }
+  function hasFootage(name, date) { var p = footageFor(name, date); return !!p && p.status === 'APPROVED'; }
+  /** Status jam masuk memakai aturan mesin KPI (terlambat / izin terlambat / cari footage). */
+  function arrivalOf(name, date, rec, c) {
+    var one = {}; one[date] = true;
+    var pl = permFor(name, date, 'TERLAMBAT');
+    return KPI.arrival(rec, c, { footage: hasFootage(name, date) ? one : {}, lateOk: pl && pl.status === 'APPROVED' ? one : {} }, date);
+  }
   function upsertAtt(rec) {
     var list = D().attendance = D().attendance || [];
     for (var i = 0; i < list.length; i++) if (list[i].name === rec.name && list[i].date === rec.date) { list[i] = rec; return; }
@@ -1419,12 +1503,10 @@
     if (ex && work) return { code: ex.type, label: PERM[ex.type].label, cls: 'st-none' };
     if (rec && rec.in) {
       if (!work) return { code: 'LIBUR_MASUK', label: 'Masuk hari libur', cls: 'st-none' };
-      var lm = KPI.lateMinutes(rec, c);
-      if (lm > c.lateGrace) {
-        var p = permFor(name, date, 'TERLAMBAT');
-        if (p && p.status === 'APPROVED') return { code: 'TERLAMBAT_IZIN', label: 'Terlambat (izin)', cls: 'st-warning', lateMin: lm };
-        return { code: 'TERLAMBAT', label: 'Terlambat ' + durTxt(lm), cls: 'st-critical', lateMin: lm };
-      }
+      var ar = arrivalOf(name, date, rec, c);
+      if (ar.code === 'FOOTAGE') return { code: 'FOOTAGE', label: 'Cari footage (izin)', cls: 'st-footage' };
+      if (ar.code === 'TERLAMBAT_IZIN') return { code: 'TERLAMBAT_IZIN', label: 'Terlambat (izin)', cls: 'st-warning', lateMin: ar.lateMin };
+      if (ar.code === 'TERLAMBAT') return { code: 'TERLAMBAT', label: 'Terlambat ' + durTxt(ar.lateMin), cls: 'st-critical', lateMin: ar.lateMin, footage: ar.footage };
       return { code: 'TEPAT', label: 'Tepat waktu', cls: 'st-good' };
     }
     if (!work) return { code: 'LIBUR', label: 'Libur', cls: 'st-none' };
@@ -1450,12 +1532,17 @@
           : '<button class="btn" data-act="edit-todo">' + icon('plus') + 'Tulis to-do hari ini</button>') +
         '<button class="btn' + (rec.todoCount ? '' : ' ghost') + '" data-act="check-out">' + icon('logout') + 'Presensi pulang & laporan</button>';
     } else {
-      var lateNow = work && !ex && nm > c.workStart + c.lateGrace;
-      state = '<div class="bold">' + (ex ? esc(PERM[ex.type].label) + ' (disetujui)' : 'Belum presensi masuk') + '</div>' +
-        '<div class="small ' + (lateNow ? 'down bold' : 'text-2') + '">' + (!work ? 'Hari libur. Presensi tetap bisa untuk lembur.' : lateNow ? 'Sudah lewat jam ' + hm(c.workStart) + '. Kamu terlambat ' + durTxt(nm - c.workStart) + '!' : 'Jam masuk ' + hm(c.workStart) + ' ' + tzLabel()) + '</div>';
-      btn = '<button class="btn" data-act="check-in">' + icon('eye') + 'Presensi masuk (foto)</button>';
+      var fo = work && !ex && hasFootage(me, t);
+      var limit = fo ? c.footageMax : c.workStart + c.lateGrace;
+      var lateNow = work && !ex && nm > limit;
+      state = '<div class="bold row wrap" style="gap:8px">' + (ex ? esc(PERM[ex.type].label) + ' (disetujui)' : 'Belum presensi masuk') + (fo ? ' <span class="badge st-footage">' + icon('video') + 'Izin cari footage</span>' : '') + '</div>' +
+        '<div class="small ' + (lateNow ? 'down bold' : 'text-2') + '">' + (!work ? 'Hari libur. Presensi tetap bisa untuk lembur.'
+          : lateNow ? (fo ? 'Sudah lewat batas cari footage ' + hm(c.footageMax) + '. Kamu terlambat ' + durTxt(nm - c.footageMax) + '! Ajukan izin terlambat bila ada kendala.' : 'Sudah lewat jam ' + hm(c.workStart) + '. Kamu terlambat ' + durTxt(nm - c.workStart) + '!')
+            : fo ? 'Izin cari footage tercatat. Tiba di kantor paling lambat ' + hm(c.footageMax) + ' ' + tzLabel() + '.' : 'Jam masuk ' + hm(c.workStart) + ' ' + tzLabel()) + '</div>';
+      btn = '<button class="btn" data-act="check-in">' + icon('eye') + 'Presensi masuk (foto)</button>' +
+        (work && !ex && !fo && nm <= c.footageMax ? '<button class="btn ghost" data-act="pf-footage">' + icon('video') + 'Izin cari footage</button>' : '');
     }
-    return '<div class="card presence mb' + (!rec && work && nm > c.workStart + c.lateGrace && !ex ? ' presence-late' : '') + '">' +
+    return '<div class="card presence mb' + (!rec && work && nm > (hasFootage(me, t) ? c.footageMax : c.workStart + c.lateGrace) && !ex ? ' presence-late' : '') + '">' +
       '<div class="presence-clock"><div class="xs muted">' + esc(fmtDate(t, { weekday: 'long', day: 'numeric', month: 'long' })) + '</div><div class="clock num" data-clock>' + timeInTz(serverNow()) + '</div><div class="xs muted">' + tzLabel() + '</div></div>' +
       '<div class="col grow" style="min-width:180px">' + state + '</div><div class="row wrap">' + btn +
       '<a class="btn ghost" href="#/attendance" data-act="att-tab" data-v="perm">' + icon('report') + 'Ajukan izin</a></div></div>';
@@ -1469,7 +1556,7 @@
   /** Popup ala komik saat terlambat. */
   function comicPopup(o) {
     var excused = o.permission === 'APPROVED', pending = o.permission === 'PENDING';
-    var q = LATE_QUOTES[Math.floor(Math.random() * LATE_QUOTES.length)];
+    var q = o.quote || LATE_QUOTES[Math.floor(Math.random() * LATE_QUOTES.length)];
     var host = document.createElement('div');
     host.className = 'comic-backdrop';
     host.setAttribute('role', 'alertdialog');
@@ -1577,10 +1664,12 @@
   function checkInFlow() {
     S.ci = { todo: [], photo: null, facing: S.ciFacing || 'user', stream: null, geo: null, geoState: 'idle', geoErr: 0 };
     var c = attCfg(), nm = nowMin(), work = KPI.isWorkday(today(), c);
-    var lateNow = work && nm > c.workStart + c.lateGrace;
+    var fo = work && hasFootage(S.user.name, today());
+    var lateNow = work && nm > (fo ? c.footageMax : c.workStart + c.lateGrace);
     openModal({
       title: 'Presensi masuk', wide: true,
-      body: (lateNow ? '<div class="notice warn small mb">Sudah lewat jam ' + hm(c.workStart) + ' ' + tzLabel() + '. Presensi sekarang akan tercatat <b>terlambat</b>.</div>' : '') +
+      body: (lateNow ? '<div class="notice warn small mb">' + (fo ? 'Sudah lewat batas cari footage ' + hm(c.footageMax) + ' ' + tzLabel() + '. Presensi sekarang akan tercatat' : 'Sudah lewat jam ' + hm(c.workStart) + ' ' + tzLabel() + '. Presensi sekarang akan tercatat') + ' <b>terlambat</b>.</div>'
+        : fo && nm > c.workStart + c.lateGrace ? '<div class="notice small mb">' + icon('video').replace('<svg ', '<svg width="14" height="14" style="vertical-align:-2px" ') + '<span>Izin cari footage aktif: presensi sebelum ' + hm(c.footageMax) + ' ' + tzLabel() + ' tidak dihitung terlambat.</span></div>' : '') +
         '<div class="ci-single"><div><div class="ci-cam"><video id="ci-video" autoplay playsinline muted></video><img id="ci-shot" class="hidden" alt="Foto presensi"><div class="ci-msg" id="ci-msg">Menyalakan kamera…</div></div>' +
         '<div class="row wrap mt-sm"><button type="button" class="btn" id="ci-snap" disabled>' + icon('eye') + 'Ambil foto</button>' +
         '<button type="button" class="btn ghost hidden" id="ci-retake">' + icon('refresh') + 'Ulangi foto</button>' +
@@ -1613,8 +1702,9 @@
             upsertAtt(r.record); syncClock(r.serverTime); closeModal(); render();
             if (r.already) return toast('Kamu sudah presensi masuk jam ' + t5(r.record.in) + '.');
             var askTodo = function () { if (!(r.record.todoCount || (r.record.todo || []).length)) setTimeout(todoModal, 300); };
-            if (r.late) comicPopup({ lateMin: r.lateMin, inTime: r.record.in, fine: r.fine || attCfg().lateFine, permission: r.latePermission, onClose: askTodo });
-            else { askTodo(); toast(r.workday ? 'Presensi masuk ' + t5(r.record.in) + ' · Tepat waktu 👍' : 'Presensi masuk ' + t5(r.record.in) + ' (hari libur)'); }
+            if (r.late) comicPopup({ lateMin: r.lateMin, inTime: r.record.in, fine: r.fine || attCfg().lateFine, permission: r.latePermission, onClose: askTodo,
+              quote: r.footageMissed ? 'Izin cari footage hanya berlaku sampai jam ' + (r.footageMax || hm(attCfg().footageMax)) + '. Kalau ada kendala di luar kendali, ajukan izin terlambat.' : '' });
+            else { askTodo(); toast(r.footage ? 'Presensi masuk ' + t5(r.record.in) + ' · Izin cari footage ✓ (tidak dihitung terlambat)' : r.workday ? 'Presensi masuk ' + t5(r.record.in) + ' · Tepat waktu 👍' : 'Presensi masuk ' + t5(r.record.in) + ' (hari libur)'); }
             if (r.geo && r.geo.status === 'OUT') setTimeout(function () { toast('Tercatat di luar area kantor (±' + fmtDist(r.geo.dist || 0) + ').', 'error'); }, 900);
           }).catch(function (e) { btn.disabled = false; btn.innerHTML = icon('check') + 'Kirim presensi'; handleErr(e); });
         };
@@ -1886,6 +1976,7 @@
       (r ? '<div class="grid grid-4 mb">' +
         miniStat('Skor kehadiran', fmtPct(r.rate), 'dipakai di KPI') +
         miniStat('Tepat waktu', r.onTime, r.excusedLate ? '+' + r.excusedLate + ' terlambat (izin)' : 'hari') +
+        (r.footage ? miniStat('Cari footage (izin)', r.footage, 'hari · tiba ≤ ' + hm(c.footageMax)) : '') +
         miniStat('Terlambat', r.late, r.late ? 'total ' + durTxt(r.lateMin) : 'hari', r.late ? 'down' : '') +
         miniStat('Denda', 'Rp ' + fmtN(r.fines), r.late + ' × Rp ' + fmtN(c.lateFine), r.fines ? 'down' : '') +
         miniStat('Tanpa keterangan', r.alpa, 'hari', r.alpa ? 'down' : '') +
@@ -1901,21 +1992,25 @@
     var f = S.pf || (S.pf = { type: 'TERLAMBAT', from: t, to: t, time: '', reason: '', name: '', attachment: null });
     var types = Object.keys(PERM);
     var multi = f.type === 'TIDAK_MASUK' || f.type === 'SAKIT' || f.type === 'CUTI' || f.type === 'DINAS_LUAR';
+    var foot = f.type === 'CARI_FOOTAGE', fmax = hm(attCfg().footageMax);
+    if (foot && !(admin && f.name) && f.from < t) f.from = f.to = t;
     var forOthers = admin ? '<div class="field"><label>Untuk</label><select class="input" data-pf="name"><option value="">Saya sendiri</option>' +
       attPeople().filter(function (e) { return e.name !== me; }).map(function (e) { return '<option value="' + esc(e.name) + '"' + (f.name === e.name ? ' selected' : '') + '>' + esc(cap(e.name)) + '</option>'; }).join('') +
       '</select><div class="hint">Izin yang diinput manager untuk orang lain langsung berstatus disetujui.</div></div>' : '';
     var form = '<div class="card"><h2 class="mb">Ajukan izin</h2><form data-form="perm">' + forOthers +
       '<div class="field"><label>Jenis izin</label><div class="chips">' + types.map(function (k) { return '<button type="button" class="chip ' + (f.type === k ? 'active' : '') + '" data-act="pf-type" data-v="' + k + '">' + esc(PERM[k].label) + '</button>'; }).join('') + '</div></div>' +
-      '<div class="form-row"><div class="field"><label>' + (multi ? 'Dari tanggal' : 'Tanggal') + '</label><input class="input" type="date" data-pf="from" value="' + esc(f.from) + '" required></div>' +
+      '<div class="form-row"><div class="field"><label>' + (multi ? 'Dari tanggal' : 'Tanggal') + '</label><input class="input" type="date" data-pf="from" value="' + esc(f.from) + '"' + (foot && !(admin && f.name) ? ' min="' + t + '"' : '') + ' required></div>' +
       (multi ? '<div class="field"><label>Sampai tanggal</label><input class="input" type="date" data-pf="to" value="' + esc(f.to < f.from ? f.from : f.to) + '" min="' + esc(f.from) + '"></div>'
         : f.type === 'TERLAMBAT' ? '<div class="field"><label>Perkiraan jam tiba</label><input class="input" type="time" data-pf="time" value="' + esc(f.time) + '"></div>'
-          : f.type === 'PULANG_AWAL' ? '<div class="field"><label>Rencana jam pulang</label><input class="input" type="time" data-pf="time" value="' + esc(f.time) + '"></div>' : '') + '</div>' +
-      '<div class="field"><label>Alasan / keterangan</label><textarea class="input" data-pf="reason" rows="3" required placeholder="' + (f.type === 'SAKIT' ? 'Misal: demam, sudah ke dokter' : f.type === 'TERLAMBAT' ? 'Misal: ban bocor, antar keluarga ke RS' : f.type === 'DINAS_LUAR' ? 'Misal: syuting di lokasi client, kerja dari rumah' : 'Tulis alasannya') + '">' + esc(f.reason) + '</textarea></div>' +
+          : f.type === 'PULANG_AWAL' ? '<div class="field"><label>Rencana jam pulang</label><input class="input" type="time" data-pf="time" value="' + esc(f.time) + '"></div>'
+            : foot ? '<div class="field"><label>Batas tiba di kantor</label><input class="input" value="' + fmax + ' ' + tzLabel() + '" disabled></div>' : '') + '</div>' +
+      '<div class="field"><label>' + (foot ? 'Footage apa & untuk pekerjaan / channel apa' : 'Alasan / keterangan') + '</label><textarea class="input" data-pf="reason" rows="3" required placeholder="' + (foot ? 'Misal: footage suasana pasar pagi untuk video OLTI episode 12' : f.type === 'SAKIT' ? 'Misal: demam, sudah ke dokter' : f.type === 'TERLAMBAT' ? 'Misal: ban bocor, antar keluarga ke RS' : f.type === 'DINAS_LUAR' ? 'Misal: syuting di lokasi client, kerja dari rumah' : 'Tulis alasannya') + '">' + esc(f.reason) + '</textarea></div>' +
       (f.type === 'SAKIT' ? '<div class="field"><label>Foto surat dokter / surat keterangan sakit <span class="muted">(opsional)</span></label>' +
         (f.attachment ? '<div class="attach-preview"><img src="' + f.attachment.preview + '" alt="Pratinjau surat dokter"><button type="button" class="btn ghost sm" data-act="pf-remove-file">' + icon('trash') + 'Hapus foto</button></div>'
           : '<label class="upload-box"><input type="file" id="pf-file" accept="image/*"><span>' + icon('download') + '<b>Pilih / foto surat dokter</b><span class="xs muted">JPG/PNG · otomatis dikecilkan</span></span></label>') + '</div>' : '') +
-      '<div class="notice small mb">' + (f.type === 'TERLAMBAT' ? 'Kalau izin terlambat disetujui manager, denda hari itu dibatalkan.' : f.type === 'DINAS_LUAR' ? 'Dinas luar / WFH yang disetujui membebaskan presensi masuk dari cek lokasi kantor pada tanggal tersebut. Tetap wajib presensi (foto + to-do) dan laporan.' : multi ? 'Hari izin/sakit/cuti yang disetujui tidak dihitung bolos dan target output hari itu dihapus dari KPI.' : 'Izin pulang awal dicatat sebagai keterangan.') + '</div>' +
-      '<button class="btn block" id="pf-submit">' + icon('check') + 'Kirim pengajuan</button></form></div>';
+      '<div class="notice small mb">' + (foot ? 'Izin cari footage tidak perlu persetujuan, tetapi wajib ditulis sebelum presensi masuk. Tiba paling lambat ' + fmax + ' = tidak dihitung terlambat. Lewat jam itu tetap terlambat, kecuali kamu mengajukan izin terlambat dengan alasannya dan disetujui manager.'
+        : f.type === 'TERLAMBAT' ? 'Kalau izin terlambat disetujui manager, denda hari itu dibatalkan.' : f.type === 'DINAS_LUAR' ? 'Dinas luar / WFH yang disetujui membebaskan presensi masuk dari cek lokasi kantor pada tanggal tersebut. Tetap wajib presensi (foto + to-do) dan laporan.' : multi ? 'Hari izin/sakit/cuti yang disetujui tidak dihitung bolos dan target output hari itu dihapus dari KPI.' : 'Izin pulang awal dicatat sebagai keterangan.') + '</div>' +
+      '<button class="btn block" id="pf-submit">' + icon('check') + (foot ? 'Catat izin cari footage' : 'Kirim pengajuan') + '</button></form></div>';
 
     var mine = permsOf(me).slice().sort(function (a, b) { return (b.created || b.from).localeCompare(a.created || a.from); });
     var list = mine.length ? mine.map(function (p) { return permItem(p, false); }).join('') : '<div class="empty">' + icon('report') + '<div>Belum ada pengajuan izin.</div></div>';
@@ -1932,22 +2027,29 @@
       actions += p.name === me ? '<span class="xs muted">Menunggu manager lain</span>'
         : '<button class="btn danger sm" data-act="review-perm" data-id="' + esc(p.id) + '" data-v="REJECTED">' + icon('x') + 'Tolak</button><button class="btn sm" data-act="review-perm" data-id="' + esc(p.id) + '" data-v="APPROVED">' + icon('check') + 'Setujui</button>';
     }
-    if (!forReview && p.status === 'PENDING' && p.name === me) actions += '<button class="btn ghost sm" data-act="cancel-perm" data-id="' + esc(p.id) + '">' + icon('trash') + 'Batalkan</button>';
-    return '<div class="list-item" style="align-items:flex-start">' + (forReview ? personAvatar(p.name, 'sm') : '<div class="stat-icon">' + icon(p.type === 'SAKIT' ? 'alert' : p.type === 'TERLAMBAT' ? 'clock' : 'calendar') + '</div>') +
+    var foot = p.type === 'CARI_FOOTAGE';
+    var ownOpenFootage = foot && p.name === me && p.from >= today() && !(attOf(me, p.from) || {}).in;
+    if (!forReview && p.name === me && (p.status === 'PENDING' || ownOpenFootage)) actions += '<button class="btn ghost sm" data-act="cancel-perm" data-id="' + esc(p.id) + '">' + icon('trash') + 'Batalkan</button>';
+    var written = '';
+    if (foot && p.created) { var cd = new Date(p.created); if (isFinite(cd)) written = 'Ditulis ' + fmtDate(dateInTz(cd), { day: 'numeric', month: 'short' }) + ' jam ' + timeInTz(cd).slice(0, 5); }
+    var arr = foot ? attOf(p.name, p.from) : null;
+    return '<div class="list-item" style="align-items:flex-start">' + (forReview ? personAvatar(p.name, 'sm') : '<div class="stat-icon">' + icon(p.type === 'SAKIT' ? 'alert' : p.type === 'TERLAMBAT' ? 'clock' : foot ? 'video' : 'calendar') + '</div>') +
       '<div class="col grow"><div class="row wrap" style="gap:6px">' + (forReview ? '<span class="bold">' + esc(cap(p.name)) + '</span>' : '') + '<span class="bold">' + esc((PERM[p.type] || { label: p.type }).label) + '</span>' + permBadge(p.status) + '</div>' +
-      '<div class="small text-2">' + esc(dateRangeTxt(p)) + (p.time ? ' · jam ' + esc(p.time) : '') + '</div>' +
+      '<div class="small text-2">' + esc(dateRangeTxt(p)) + (p.time ? (foot ? ' · batas tiba ' : ' · jam ') + esc(p.time) : '') + '</div>' +
+      (foot && (written || (arr && arr.in)) ? '<div class="xs muted">' + esc(written) + (arr && arr.in ? (written ? ' · ' : '') + 'tiba ' + esc(t5(arr.in)) : '') + '</div>' : '') +
       (p.reason ? '<div class="small" translate="no">' + esc(p.reason) + '</div>' : '') +
-      (p.reviewedBy ? '<div class="xs muted">' + (p.status === 'APPROVED' ? 'Disetujui' : 'Ditolak') + ' oleh ' + esc(cap(p.reviewedBy)) + (p.reviewNote ? ': "' + esc(p.reviewNote) + '"' : '') + '</div>' : '') +
+      (p.reviewedBy === 'OTOMATIS' ? '<div class="xs muted">Tercatat otomatis (tanpa persetujuan manager)</div>' : p.reviewedBy ? '<div class="xs muted">' + (p.status === 'APPROVED' ? 'Disetujui' : 'Ditolak') + ' oleh ' + esc(cap(p.reviewedBy)) + (p.reviewNote ? ': "' + esc(p.reviewNote) + '"' : '') + '</div>' : '') +
       (actions ? '<div class="row wrap mt-sm" style="gap:6px">' + actions + '</div>' : '') + '</div></div>';
   }
 
   function attTeamView() {
     var d = S.attDate || today(), c = attCfg();
     var ppl = attPeople().slice().sort(function (a, b) { return (KPI.isLeader(a) ? 1 : 0) - (KPI.isLeader(b) ? 1 : 0) || a.name.localeCompare(b.name); });
-    var cnt = { TEPAT: 0, TERLAMBAT: 0, IZIN: 0, BELUM: 0 };
+    var cnt = { TEPAT: 0, TERLAMBAT: 0, IZIN: 0, BELUM: 0, FOOTAGE: 0 };
     var rows = ppl.map(function (e) {
       var s = dayStatus(e.name, d), rec = attOf(e.name, d);
       if (s.code === 'TEPAT' || s.code === 'LIBUR_MASUK') cnt.TEPAT++;
+      else if (s.code === 'FOOTAGE') cnt.FOOTAGE++;
       else if (s.code === 'TERLAMBAT' || s.code === 'TERLAMBAT_IZIN') cnt.TERLAMBAT++;
       else if (EXCUSE.indexOf(s.code) >= 0) cnt.IZIN++;
       else if (s.code === 'BELUM' || s.code === 'ALPA') cnt.BELUM++;
@@ -1955,6 +2057,8 @@
       if (rec && rec.otMin) info.push('Lembur ' + durTxt(rec.otMin) + ' · ' + rec.otFor + ' · perintah ' + rec.otBy);
       if (rec && rec.early) info.push('Pulang awal: ' + rec.early);
       if (rec && rec.notes && rec.updatedBy !== e.name) info.push(rec.notes);
+      var fp = footageFor(e.name, d);
+      if (fp && fp.status === 'APPROVED') info.unshift('Cari footage' + (fp.reason ? ': ' + fp.reason : '') + (!rec && d === today() ? ' (belum tiba, batas ' + hm(c.footageMax) + ')' : ''));
       return '<tr><td><div class="row">' + personAvatar(e.name, 'sm') + '<div class="col"><span class="bold">' + esc(cap(e.name)) + '</span>' + (KPI.isLeader(e) ? posBadge(e) : '') + '</div></div></td>' +
         '<td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + geoBadge(rec) + '</div></td><td class="num">' + (rec ? t5(rec.in) : '—') + '</td><td class="num">' + (rec && rec.out ? t5(rec.out) : '—') + '</td>' +
         '<td class="num">' + (rec && rec.todoCount ? rec.todoCount : '—') + '</td><td class="num">' + (rec && rec.completion !== '' && rec.completion != null ? rec.completion + '%' : '—') + '</td>' +
@@ -1965,7 +2069,7 @@
     return '<div class="row between wrap mb"><div class="row wrap"><input class="input" style="width:auto" type="date" data-change="att-date" value="' + esc(d) + '" max="' + today() + '">' +
       (KPI.isWorkday(d, c) ? '' : '<span class="badge st-none">Hari libur</span>') + '</div>' +
       (isAdmin() ? '<button class="btn ghost" data-act="edit-att" data-name="">' + icon('plus') + 'Input presensi manual</button>' : '') + '</div>' +
-      '<div class="grid grid-4 mb">' + miniStat('Tepat waktu', cnt.TEPAT, 'orang') + miniStat('Terlambat', cnt.TERLAMBAT, 'orang', cnt.TERLAMBAT ? 'down' : '') +
+      '<div class="grid grid-4 mb">' + miniStat('Tepat waktu', cnt.TEPAT, cnt.FOOTAGE ? '+' + cnt.FOOTAGE + ' cari footage (izin)' : 'orang') + miniStat('Terlambat', cnt.TERLAMBAT, 'orang', cnt.TERLAMBAT ? 'down' : '') +
       miniStat('Izin / sakit / cuti', cnt.IZIN, 'orang') + miniStat(d === today() ? 'Belum presensi' : 'Tanpa keterangan', cnt.BELUM, 'orang', cnt.BELUM ? 'down' : '') + '</div>' +
       '<div class="card pad-0"><div class="table-wrap"><table class="table"><thead><tr><th>Nama</th><th>Status</th><th class="num">Masuk</th><th class="num">Pulang</th><th class="num">To-do</th><th class="num">Selesai</th><th>Keterangan</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }
@@ -2011,6 +2115,7 @@
         (KPI.isLeader(pos[r.name]) ? posBadge(pos[r.name]) : '') + (warn ? '<span class="badge st-critical">' + icon('alert') + 'Perlu evaluasi</span>' : '') + '</div></div></td>' +
         '<td class="num bold">' + fmtPct(r.rate) + '</td><td class="num">' + r.present + '</td><td class="num">' + r.onTime + '</td>' +
         '<td class="num' + (r.late ? ' down bold' : '') + '">' + r.late + (r.late ? '<div class="xs muted">' + durTxt(r.lateMin) + '</div>' : '') + '</td>' +
+        '<td class="num">' + (r.footage || 0) + '</td>' +
         '<td class="num">' + r.izin + ' / ' + r.sakit + ' / ' + r.cuti + '</td><td class="num' + (r.alpa ? ' down bold' : '') + '">' + r.alpa + '</td>' +
         '<td class="num">' + (r.overtimeMin ? durTxt(r.overtimeMin) : '—') + '</td><td class="num">' + r.early + '</td><td class="num">' + fmtPct(r.completion) + '</td>' +
         '<td class="num bold' + (r.fines ? ' down' : '') + '">Rp ' + fmtN(r.fines) + '</td></tr>';
@@ -2019,27 +2124,28 @@
       '<div class="grid grid-4 mb">' + miniStat('Total denda', 'Rp ' + fmtN(totFine), totLate + ' kali terlambat', totFine ? 'down' : '') +
       miniStat('Rata-rata kehadiran', fmtPct(list.filter(function (r) { return r.rate != null; }).reduce(function (s, r, i, a) { return s + r.rate / a.length; }, 0) || null), list.length + ' orang') +
       miniStat('Total lembur', durTxt(totOt), 'bulan ini') + miniStat('Perlu evaluasi', list.filter(function (r) { return r.late >= 3 || r.alpa >= 2; }).length, '≥3× terlambat / ≥2× alpa') + '</div>' +
-      '<div class="card pad-0"><div class="table-wrap"><table class="table"><thead><tr><th>Nama</th><th class="num">Skor</th><th class="num">Hadir</th><th class="num">Tepat</th><th class="num">Terlambat</th><th class="num">Izin/Sakit/Cuti</th><th class="num">Alpa</th><th class="num">Lembur</th><th class="num">Pulang awal</th><th class="num" title="Rata-rata progres pekerjaan di laporan akhir">Tugas selesai</th><th class="num">Denda</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
-      '<p class="xs muted mt-sm">Terlambat = presensi masuk lewat jam ' + hm(c.workStart) + (c.lateGrace ? ' + toleransi ' + c.lateGrace + ' menit' : '') + '. Denda Rp ' + fmtN(c.lateFine) + ' per keterlambatan (batal bila izin terlambat disetujui). Alpa = hari kerja tanpa presensi & tanpa izin yang disetujui.</p>';
+      '<div class="card pad-0"><div class="table-wrap"><table class="table"><thead><tr><th>Nama</th><th class="num">Skor</th><th class="num">Hadir</th><th class="num">Tepat</th><th class="num">Terlambat</th><th class="num" title="Hari datang siang dengan izin cari footage (tidak dihitung terlambat)">Cari footage</th><th class="num">Izin/Sakit/Cuti</th><th class="num">Alpa</th><th class="num">Lembur</th><th class="num">Pulang awal</th><th class="num" title="Rata-rata progres pekerjaan di laporan akhir">Tugas selesai</th><th class="num">Denda</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+      '<p class="xs muted mt-sm">Terlambat = presensi masuk lewat jam ' + hm(c.workStart) + (c.lateGrace ? ' + toleransi ' + c.lateGrace + ' menit' : '') + '. Denda Rp ' + fmtN(c.lateFine) + ' per keterlambatan (batal bila izin terlambat disetujui). Alpa = hari kerja tanpa presensi & tanpa izin yang disetujui.</p>' +
+      '<p class="xs muted">Cari footage = sudah menulis izin cari footage sebelum presensi masuk dan tiba paling lambat ' + hm(c.footageMax) + ' (tidak dihitung terlambat, tanpa denda).</p>';
   }
 
   function attTodayCard() {
     if (!attEnabled()) return '';
-    var t = today(), c = attCfg(), cnt = { ok: 0, late: 0, izin: 0, belum: 0 }, belum = [], late = [];
+    var t = today(), c = attCfg(), cnt = { ok: 0, late: 0, izin: 0, belum: 0, footage: 0 }, belum = [], late = [], onFootage = [];
     attPeople().forEach(function (e) {
       var s = dayStatus(e.name, t);
-      if (s.code === 'TEPAT' || s.code === 'LIBUR_MASUK') cnt.ok++;
+      if (s.code === 'TEPAT' || s.code === 'LIBUR_MASUK' || s.code === 'FOOTAGE') { cnt.ok++; if (s.code === 'FOOTAGE') cnt.footage++; }
       else if (s.code === 'TERLAMBAT' || s.code === 'TERLAMBAT_IZIN') { cnt.late++; late.push(e.name); }
       else if (EXCUSE.indexOf(s.code) >= 0) cnt.izin++;
-      else if (s.code === 'BELUM') { cnt.belum++; belum.push(e.name); }
+      else if (s.code === 'BELUM') { cnt.belum++; belum.push(e.name); if (hasFootage(e.name, t)) onFootage.push(e.name); }
     });
     var pend = pendingPerms().length;
     var chip = function (n) { return '<span class="chip" style="cursor:default">' + esc(cap(n)) + '</span>'; };
     return '<div class="card mt"><div class="card-head"><h2 class="row">' + icon('clock') + 'Kehadiran hari ini</h2><a class="small" href="#/attendance" data-act="att-tab" data-v="team">Detail</a></div>' +
       (!KPI.isWorkday(t, c) ? '<div class="empty">Hari ini bukan hari kerja.</div>' :
-        '<div class="grid grid-4">' + miniStat('Tepat waktu', cnt.ok, 'orang') + miniStat('Terlambat', cnt.late, late.map(cap).join(', ') || 'orang', cnt.late ? 'down' : '') +
+        '<div class="grid grid-4">' + miniStat('Tepat waktu', cnt.ok, cnt.footage ? 'termasuk ' + cnt.footage + ' cari footage' : 'orang') + miniStat('Terlambat', cnt.late, late.map(cap).join(', ') || 'orang', cnt.late ? 'down' : '') +
         miniStat('Izin / sakit', cnt.izin, 'orang') + miniStat('Belum presensi', cnt.belum, 'orang', cnt.belum ? 'down' : '') + '</div>' +
-        (belum.length ? '<div class="mt-sm small text-2 mb">Belum presensi:</div><div class="chips">' + belum.map(chip).join('') + '</div>' : '')) +
+        (belum.length ? '<div class="mt-sm small text-2 mb">Belum presensi:</div><div class="chips">' + belum.map(function (n) { return onFootage.indexOf(n) >= 0 ? '<span class="chip" style="cursor:default">' + esc(cap(n)) + ' <span class="badge st-footage">cari footage</span></span>' : chip(n); }).join('') + '</div>' : '')) +
       (pend && isAdmin() ? '<a class="remind-banner mt" href="#/attendance" data-act="att-tab" data-v="approve" style="margin-bottom:0">' + icon('bell') + '<div class="grow"><b>' + pend + ' pengajuan izin</b> menunggu persetujuanmu</div><span class="btn sm">Tinjau</span></a>' : '') + '</div>';
   }
 
@@ -2126,9 +2232,9 @@
       '<div class="xs">' + b.items.length + ' item · total <b>Rp ' + fmtN(b.total) + '</b></div></div><span class="btn sm">Lihat rincian</span></a>';
   }
   function notifSupported() { return 'Notification' in window; }
-  function showDeviceNotification(title, body, tag) {
+  function showDeviceNotification(title, body, tag, url) {
     title = I18N.tr(title); body = I18N.tr(body);
-    var opts = { body: body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: tag, data: { url: './index.html#/admin' } };
+    var opts = { body: body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: tag, data: { url: url || './index.html#/admin' } };
     try {
       if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.showNotification(title, opts); else new Notification(title, opts); })
@@ -2224,6 +2330,7 @@
         '<div class="field"><label>PIN ' + (isNew || !e.pin ? '' : '<span class="muted">(kosongkan = tetap)</span>') + '</label><input class="input" name="pin" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" placeholder="' + (isNew || !e.pin ? 'acak jika kosong' : '••••••') + '"></div></div>' +
         '<div class="form-row"><div class="field"><label class="row between"><span>Bisa login ke aplikasi</span><span class="switch"><input type="checkbox" name="login"' + (canLogin ? ' checked' : '') + '><span></span></span></label></div>' +
         '<div class="field"><label>Bahasa aplikasi</label><select class="input" name="lang"><option value="">Otomatis (ikuti perangkat)</option>' + I18N.LANGS.map(function (l) { return '<option value="' + l[0] + '"' + (e.lang === l[0] ? ' selected' : '') + ' translate="no">' + esc(l[1]) + '</option>'; }).join('') + '</select></div></div>' +
+        '<div class="field"><label>Email <span class="muted">(opsional, untuk pengingat lapor)</span></label><input class="input" type="email" name="email" value="' + esc(e.email || '') + '" placeholder="nama@gmail.com"><div class="hint">Hanya terlihat oleh admin. Dipakai untuk email pengingat bila belum lapor.</div></div>' +
         '<h3 class="mt mb">' + icon('wallet').replace('<svg ', '<svg width="16" height="16" style="vertical-align:-3px" ') + ' Gaji</h3>' +
         '<div class="form-row"><div class="field"><label>Nominal per bulan (Rp)</label><input class="input" name="salAmount" inputmode="numeric" value="' + esc(s ? fmtN(s.amount) : '') + '" placeholder="3.000.000"></div>' +
         '<div class="field"><label>Tanggal gajian (1–31)</label><input class="input" type="number" min="1" max="31" name="salDay" value="' + esc(s ? s.day : '') + '" placeholder="10 atau 23"></div></div>' +
@@ -3015,6 +3122,7 @@
       '<div class="form-row"><div class="field"><label>Bobot output (%)</label><input class="input" type="number" min="0" max="100" name="WEIGHT_OUTPUT" value="' + esc(c.WEIGHT_OUTPUT) + '"></div>' +
       '<div class="field"><label>Bobot disiplin (%)</label><input class="input" type="number" min="0" max="100" name="WEIGHT_DISCIPLINE" value="' + esc(c.WEIGHT_DISCIPLINE) + '"></div></div>' +
       (c.WEIGHT_OUTCOME != null ? '<div class="field"><label>Bobot hasil channel (%)</label><input class="input" type="number" min="0" max="100" name="WEIGHT_OUTCOME" value="' + esc(c.WEIGHT_OUTCOME) + '"><div class="hint">Pertumbuhan views & subscriber vs target bulanan (diatur per channel). 0 = tidak dipakai.</div></div>' : '') +
+      (c.WEIGHT_CONSISTENCY != null ? '<div class="field"><label>Bobot konsistensi harian (%)</label><input class="input" type="number" min="0" max="100" name="WEIGHT_CONSISTENCY" value="' + esc(c.WEIGHT_CONSISTENCY) + '"><div class="hint">Hari capai target ÷ hari bertarget. Membedakan yang stabil setiap hari dari yang mengejar di akhir. 0 = tidak dipakai.</div></div>' : '') +
       '<div class="field"><label>Batas isi/ubah laporan mundur (hari)</label><input class="input" type="number" min="0" max="60" name="BACKDATE_DAYS" value="' + esc(c.BACKDATE_DAYS) + '"></div>' +
       sw('EMPLOYEE_SEE_ALL', 'Karyawan bisa melihat KPI & laporan rekan', 'Gaji tetap tersembunyi.') +
       (((D().admin && D().admin.configRaw) || {}).LOGIN_NAME_LIST != null ? (function () { var raw = D().admin.configRaw; return '<div class="field"><label class="row between"><span>Tampilkan daftar nama di halaman login</span><span class="switch"><input type="checkbox" name="LOGIN_NAME_LIST"' + (/^true$/i.test(String(raw.LOGIN_NAME_LIST)) ? ' checked' : '') + '><span></span></span></label><div class="hint">Lebih aman dimatikan: orang luar tidak bisa melihat daftar karyawan. Karyawan cukup mengetik namanya sekali, lalu perangkat mengingatnya.</div></div>'; })() : '') +
@@ -3038,6 +3146,7 @@
         return '<div class="card" style="grid-column:1/-1"><h2 class="mb row">' + icon('clock') + 'Absensi & denda</h2><div class="grid grid-3" style="gap:0 16px">' +
           '<div class="field"><label>Jam masuk</label><input class="input" type="time" name="WORK_START" value="' + esc(c2.WORK_START) + '"></div>' +
           '<div class="field"><label>Jam pulang</label><input class="input" type="time" name="WORK_END" value="' + esc(c2.WORK_END) + '"></div>' +
+          '<div class="field"><label>Batas tiba izin cari footage</label><input class="input" type="time" name="FOOTAGE_MAX_TIME" value="' + esc(c2.FOOTAGE_MAX_TIME || '11:00') + '"><div class="hint">Sudah menulis izin & tiba sebelum jam ini = tidak terlambat.</div></div>' +
           '<div class="field"><label>Toleransi terlambat (menit)</label><input class="input" type="number" min="0" max="120" name="LATE_GRACE_MIN" value="' + esc(c2.LATE_GRACE_MIN) + '"></div>' +
           '<div class="field"><label>Denda per keterlambatan (Rp)</label><input class="input" type="number" min="0" step="1000" name="LATE_FINE" value="' + esc(c2.LATE_FINE) + '"></div>' +
           '<div class="field"><label>Nilai kehadiran saat terlambat (%)</label><input class="input" type="number" min="0" max="100" name="ATTENDANCE_LATE_SCORE" value="' + esc(c2.ATTENDANCE_LATE_SCORE) + '"></div>' +
@@ -3054,7 +3163,7 @@
           '<div class="field"><label>… atau &gt; … × rata-rata</label><input class="input" type="number" min="1.2" max="10" step="0.1" name="ALERT_HIGH_RATIO" value="' + esc(c3.ALERT_HIGH_RATIO || 2) + '"></div></div></div>' +
           '<div class="card danger-zone" style="grid-column:1/-1"><h2 class="mb row">' + icon('trash') + 'Hapus data uji coba</h2><p class="small text-2 mb">Menghapus laporan, absensi (beserta foto), izin, progres, dan pantauan <b>sebelum</b> tanggal di bawah. Data karyawan, channel, gaji, proyek, dan views tidak disentuh. Tidak bisa dibatalkan.</p>' +
           '<div class="row wrap"><input class="input" style="width:auto" type="date" id="purge-before" value="' + esc(c3.GO_LIVE_DATE || '') + '"><input class="input" style="width:180px" id="purge-confirm" placeholder="Ketik HAPUS"><button type="button" class="btn danger" data-act="purge-trial">' + icon('trash') + 'Hapus data uji coba</button></div></div>';
-      })() + geoConfigCard() + weeklyConfigCard() + backupConfigCard() +
+      })() + geoConfigCard() + remindConfigCard() + weeklyConfigCard() + backupConfigCard() +
       '<div style="grid-column:1/-1" class="row"><button type="button" class="btn" data-act="save-config">' + icon('check') + 'Simpan pengaturan</button></div></form>';
   }
 
@@ -3066,7 +3175,8 @@
     var standalone = isStandalone();
     return pageHead('Pengaturan', 'Tema, akun, dan pembaruan aplikasi.') +
       '<div class="grid grid-2"><div class="col" style="gap:16px">' +
-      '<div class="card"><h2 class="mb">Tampilan</h2><div class="seg">' + themeSeg() + '</div><p class="xs muted mt-sm">Terang: cerah & ceria. Gelap: minimalis-elegan.</p></div>' +
+      '<div class="card"><h2 class="mb">Tampilan</h2><div class="field"><label>Gaya</label>' + skinPicker() + '</div><div class="field" style="margin-bottom:0"><label>Mode</label><div><div class="seg">' + themeSeg() + '</div></div><p class="xs muted mt-sm">Setiap gaya punya versi terang dan gelap. Pilihan ini hanya berlaku di perangkat ini.</p></div></div>' +
+      notifCard() +
       '<div class="card"><h2 class="mb" translate="no">🌐 Bahasa · Language · 언어</h2>' + langSeg(false) + '<p class="xs muted mt-sm">Berlaku di perangkat ini dan tersimpan di akunmu.</p></div>' +
       '<div class="card"><h2 class="mb">Akun</h2><div class="row mb">' + personAvatar(u.name, 'lg') + '<div class="col"><div class="bold">' + esc(cap(u.name)) + '</div><div class="small muted">' + esc(roleLabel(u)) + '</div></div></div>' +
       '<form data-form="pin"><div class="form-row"><div class="field"><label>PIN lama</label><input class="input" name="old" type="password" inputmode="numeric" maxlength="8" required></div>' +
@@ -3103,6 +3213,7 @@
     'modal-close': function () { closeModal(); },
     'cycle-theme': function () { var t = theme(); setTheme(t === 'light' ? 'dark' : t === 'dark' ? 'system' : 'light'); toast('Tema: ' + { light: 'Terang', dark: 'Gelap', system: 'Ikuti sistem' }[theme()]); },
     theme: function (el) { setTheme(el.dataset.v); },
+    skin: function (el) { setSkin(el.dataset.v); toast('Gaya tampilan: ' + (SKINS.filter(function (x) { return x[0] === skin(); })[0] || SKINS[0])[1]); },
     'demo-on': function () { Store.set('demo', '1'); S.publicInfo = null; S._infoTried = false; render(); },
     'demo-off': function () { Store.set('demo', null); Demo.reset(); S.publicInfo = null; S._infoTried = false; Store.set('cache_public', null); logout(true); },
     logout: function () { confirmBox('Keluar?', 'Kamu perlu login lagi dengan PIN.', 'Keluar').then(function (ok) { if (ok) logout(); }); },
@@ -3188,6 +3299,12 @@
     'att-tab': function (el, ev) { if (ev) ev.preventDefault(); S.attTab = el.dataset.v; if (route().name !== 'attendance') go('attendance'); else render(); },
     'pf-type': function (el) { S.pf.type = el.dataset.v; if (S.pf.type !== 'SAKIT') S.pf.attachment = null; render(); },
     'pf-remove-file': function () { S.pf.attachment = null; render(); },
+    'pf-footage': function () {
+      var t = today();
+      S.pf = { type: 'CARI_FOOTAGE', from: t, to: t, time: '', reason: '', name: '', attachment: null };
+      S.attTab = 'perm';
+      if (route().name !== 'attendance') go('attendance'); else render();
+    },
     'view-att': function (el) {
       el.disabled = true;
       API.call('getAttachment', { id: el.dataset.id }).then(function (r) {
@@ -3325,8 +3442,20 @@
         if (f.WORK_END <= f.WORK_START) return toast('Jam pulang harus sesudah jam masuk.', 'error');
         conf.WORK_START = f.WORK_START; conf.WORK_END = f.WORK_END; conf.LATE_GRACE_MIN = f.LATE_GRACE_MIN; conf.LATE_FINE = f.LATE_FINE;
         conf.ATTENDANCE_LATE_SCORE = f.ATTENDANCE_LATE_SCORE; conf.WEIGHT_ATTENDANCE = f.WEIGHT_ATTENDANCE; conf.ATTENDANCE_START = f.ATTENDANCE_START;
+        if (f.FOOTAGE_MAX_TIME !== undefined) {
+          if (!/^\d{2}:\d{2}$/.test(f.FOOTAGE_MAX_TIME) || f.FOOTAGE_MAX_TIME <= f.WORK_START) return toast('Batas cari footage harus sesudah jam masuk (contoh 11:00).', 'error');
+          conf.FOOTAGE_MAX_TIME = f.FOOTAGE_MAX_TIME;
+        }
       }
       if (f.WEIGHT_OUTCOME !== undefined) conf.WEIGHT_OUTCOME = f.WEIGHT_OUTCOME;
+      if (f.WEIGHT_CONSISTENCY !== undefined) conf.WEIGHT_CONSISTENCY = f.WEIGHT_CONSISTENCY;
+      if (f.REPORT_REMINDER_HOUR !== undefined) {
+        var dg = String(f.DAILY_DIGEST_TO || '').split(/[,;\s]+/).filter(Boolean);
+        var badDg = dg.filter(function (x) { return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x); });
+        if (badDg.length) return toast('Email tidak valid: ' + badDg.join(', '), 'error');
+        conf.REPORT_REMINDER_ENABLED = f.REPORT_REMINDER_ENABLED ? 'TRUE' : 'FALSE'; conf.REPORT_REMINDER_HOUR = f.REPORT_REMINDER_HOUR;
+        conf.DAILY_DIGEST_ENABLED = f.DAILY_DIGEST_ENABLED ? 'TRUE' : 'FALSE'; conf.DAILY_DIGEST_HOUR = f.DAILY_DIGEST_HOUR; conf.DAILY_DIGEST_TO = dg.join(', ');
+      }
       if (f.GEO_MODE !== undefined) {
         var la = String(f.OFFICE_LAT || '').trim().replace(',', '.'), lo = String(f.OFFICE_LNG || '').trim().replace(',', '.');
         if ((la || lo) && !(isFinite(+la) && isFinite(+lo) && la !== '' && lo !== '' && Math.abs(+la) <= 90 && Math.abs(+lo) <= 180)) return toast('Koordinat kantor tidak valid.', 'error');
@@ -3358,6 +3487,10 @@
       if (!String(f.name || '').trim()) return toast('Nama wajib diisi.', 'error');
       if (f.pin && !/^\d{4,8}$/.test(f.pin)) return toast('PIN harus 4–8 digit angka.', 'error');
       var emp = { name: f.name, role: f.role, position: f.position, login: f.login, pin: f.login ? f.pin : '', active: true, notes: f.notes, lastDay: f.lastDay || '', lang: f.lang || '' };
+      if (f.email !== undefined && (D().backendVersion === 'demo' || API.isDemo() || cmpVer(D().backendVersion || '0', '1.12.0') >= 0)) {
+        if (f.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(f.email).trim())) return toast('Alamat email tidak valid.', 'error');
+        emp.email = String(f.email || '').trim();
+      }
       if (f.salAmount || f.salDay) {
         if (!parseMoney(f.salAmount) || !(+f.salDay >= 1 && +f.salDay <= 31)) return toast('Isi nominal gaji & tanggal gajian (1–31).', 'error');
         emp.salary = { amount: parseMoney(f.salAmount), day: +f.salDay, note: f.salNote };
@@ -3637,7 +3770,8 @@
       row('Capaian output', fmtPct(e.achievement), fmtN(e.actual) + ' / ' + fmtN(e.target) + (e.unit === '%' ? '%' : e.unit ? ' unit' : '') + ' · bobot ' + c.weightOutput + '%') +
       row('Disiplin laporan', fmtPct(e.discipline), e.reportedDays + ' / ' + e.workdays + ' hari · bobot ' + c.weightDiscipline + '%') +
       (e.attendance != null ? row('Kehadiran', fmtPct(e.attendance), 'bobot ' + c.weightAttendance + '%') : '') +
-      (e.outcome != null ? row('Hasil channel', fmtPct(e.outcome), 'bobot ' + c.weightOutcome + '%') : '') + '</tbody></table>'
+      (e.outcome != null ? row('Hasil channel', fmtPct(e.outcome), 'bobot ' + c.weightOutcome + '%') : '') +
+      (e.consistency != null ? row('Konsistensi harian', fmtPct(e.consistency), consLine(e) + ' · streak terpanjang ' + e.consist.best + ' hari' + (c.weightConsistency > 0 ? ' · bobot ' + c.weightConsistency + '%' : '')) : '') + '</tbody></table>'
       : '<p class="muted small">' + (leader ? 'Manager & bos tidak masuk peringkat KPI.' : 'Belum ada target KPI pada bulan ini.') + '</p>';
     var chRows = e && e.channels.length ? '<table class="rp-table"><thead><tr><th>Channel</th><th class="num">Target</th><th class="num">Aktual</th><th class="num">Capaian</th><th class="num">Hasil channel</th></tr></thead><tbody>' +
       e.channels.map(function (x) {
@@ -3647,7 +3781,7 @@
       }).join('') + '</tbody></table>' : '';
     var attHtml = a ? '<div class="rp-grid">' +
       [['Hari wajib hadir', a.workdays], ['Hadir', a.present], ['Tepat waktu', a.onTime], ['Terlambat', a.late + (a.late ? ' (' + durTxt(a.lateMin) + ')' : '')],
-        ['Terlambat (izin)', a.excusedLate], ['Izin / sakit / cuti', a.izin + ' / ' + a.sakit + ' / ' + a.cuti], ['Tanpa keterangan', a.alpa],
+        ['Terlambat (izin)', a.excusedLate], ['Cari footage (izin)', a.footage || 0], ['Izin / sakit / cuti', a.izin + ' / ' + a.sakit + ' / ' + a.cuti], ['Tanpa keterangan', a.alpa],
         ['Lembur', durTxt(a.overtimeMin)], ['Pulang awal', a.early], ['Skor kehadiran', fmtPct(a.rate)], ['Rata-rata penyelesaian tugas', fmtPct(a.completion)],
         ['Denda keterlambatan', 'Rp ' + fmtN(a.fines)]].map(function (x) {
         return '<div class="rp-cell"><div class="xs muted">' + x[0] + '</div><div class="bold">' + x[1] + '</div></div>';
@@ -3704,6 +3838,22 @@
       })() +
       '<div class="hint" id="geo-hint">' + (lat && lng ? '' : '<b class="down">Lokasi kantor belum diatur — cek GPS belum aktif.</b> ') +
       'Berdirilah di dalam kantor, tekan "Pakai lokasi saya sekarang", lalu Simpan. Pakai HP agar lebih akurat. Karyawan yang bekerja di luar kantor mengajukan izin "Dinas luar / WFH".</div></div>';
+  }
+  function remindConfigCard() {
+    var raw = (D().admin && D().admin.configRaw) || {};
+    if (raw.REPORT_REMINDER_HOUR == null) return '';
+    var on = function (k) { return String(raw[k]).trim() === '' || /^true$/i.test(String(raw[k])); };
+    var emps = ((D().admin && D().admin.employees) || []).filter(function (e) { return e.active && KPI.mustAttend(e) && !KPI.isLeader(e); });
+    var noMail = emps.filter(function (e) { return !e.email; }).length;
+    return '<div class="card" style="grid-column:1/-1"><h2 class="mb row">' + icon('bell') + 'Pengingat lapor & ringkasan harian</h2>' +
+      '<div class="form-row"><div><div class="field"><label class="row between"><span>Ingatkan karyawan yang belum lapor</span><span class="switch"><input type="checkbox" name="REPORT_REMINDER_ENABLED"' + (on('REPORT_REMINDER_ENABLED') ? ' checked' : '') + '><span></span></span></label>' +
+      '<div class="hint">Banner & notifikasi di aplikasi untuk yang belum lapor / belum capai target. Email juga dikirim ke karyawan yang emailnya diisi di Admin → Karyawan → Ubah' + (emps.length ? ' (' + (emps.length - noMail) + ' dari ' + emps.length + ' staff sudah punya email)' : '') + '.</div></div>' +
+      '<div class="field"><label>Jam pengingat (0–23)</label><input class="input" type="number" min="0" max="23" name="REPORT_REMINDER_HOUR" value="' + esc(raw.REPORT_REMINDER_HOUR || 16) + '"></div></div>' +
+      '<div><div class="field"><label class="row between"><span>Ringkasan harian ke manager (email)</span><span class="switch"><input type="checkbox" name="DAILY_DIGEST_ENABLED"' + (on('DAILY_DIGEST_ENABLED') ? ' checked' : '') + '><span></span></span></label>' +
+      '<div class="hint">Setiap hari kerja: siapa belum lapor, di bawah target, belum presensi, terlambat, cari footage, dan konsistensi di bawah 60%.</div></div>' +
+      '<div class="field"><label>Jam kirim (0–23)</label><input class="input" type="number" min="0" max="23" name="DAILY_DIGEST_HOUR" value="' + esc(raw.DAILY_DIGEST_HOUR || 18) + '"></div></div></div>' +
+      '<div class="field"><label>Penerima ringkasan harian (pisahkan koma)</label><input class="input" name="DAILY_DIGEST_TO" value="' + esc(raw.DAILY_DIGEST_TO || '') + '" placeholder="arya@gmail.com, zul@gmail.com"><div class="hint">Saat ini terkirim ke: ' + esc((D().admin.dailyTo || []).join(', ') || '—') + '. Kosong = penerima pengingat gajian.</div></div>' +
+      '<div class="row wrap"><button type="button" class="btn ghost" data-act="daily-test">' + icon('bell') + 'Kirim contoh ringkasan sekarang</button><span class="xs muted">Simpan pengaturan dulu bila penerima diubah. Email otomatis dikirim server sekitar jam yang dipilih (dicek tiap jam).</span></div></div>';
   }
   function weeklyConfigCard() {
     var raw = (D().admin && D().admin.configRaw) || {};
@@ -3766,6 +3916,18 @@
     },
     'wk-add': function () { wkCollect(); S.wkRows.push({ email: '', lang: 'id' }); $('#wk-rows').innerHTML = wkRowsHtml(); },
     'wk-del': function (el) { wkCollect(); S.wkRows.splice(+el.dataset.i, 1); if (!S.wkRows.length) S.wkRows.push({ email: '', lang: 'id' }); $('#wk-rows').innerHTML = wkRowsHtml(); },
+    'daily-test': function (el) {
+      if (!backendOk('1.12.0', 'Server (Apps Script) belum versi 1.12.0. Deploy backend terbaru dulu.')) return;
+      el.disabled = true;
+      API.call('sendDailyTest').then(function (r) { el.disabled = false; toast('Contoh ringkasan harian terkirim ke ' + r.to.join(', ') + ' ✓'); })
+        .catch(function (e) { el.disabled = false; handleErr(e); });
+    },
+    'notif-report': function () {
+      Notification.requestPermission().then(function (p) {
+        if (p === 'granted') showDeviceNotification('Notifikasi aktif ✓', 'Kamu akan diingatkan bila belum lapor sesudah jam ' + hm(reminderHour() * 60) + '.', 'notif-test', './index.html#/home');
+        render();
+      });
+    },
     'weekly-test': function (el) {
       el.disabled = true; toast('Mengirim contoh ringkasan…');
       API.call('sendWeeklyTest').then(function (r) { el.disabled = false; toast('Contoh ringkasan terkirim ke ' + r.to.join(', ') + ' ✓'); })
@@ -3908,6 +4070,10 @@
         var pf = S.pf, sb = $('#pf-submit');
         if (!pf.from) return toast('Isi tanggal.', 'error');
         if (String(pf.reason || '').trim().length < 3) return toast('Tulis alasan/keterangan izin.', 'error');
+        if (pf.type === 'CARI_FOOTAGE') {
+          if (String(pf.reason || '').trim().length < 10) return toast('Tulis footage apa yang dicari dan untuk pekerjaan / channel apa.', 'error');
+          if (!backendOk('1.11.0', 'Server (Apps Script) belum versi 1.11.0. Deploy backend terbaru dulu, baru izin cari footage bisa dipakai.')) return;
+        }
         sb.disabled = true; sb.innerHTML = '<span class="spinner"></span> Mengirim…';
         var multi = pf.type === 'TIDAK_MASUK' || pf.type === 'SAKIT' || pf.type === 'CUTI' || pf.type === 'DINAS_LUAR';
         API.call('submitPermission', { permission: {
@@ -3916,7 +4082,7 @@
         } }).then(function (r) {
           (D().permissions = D().permissions || []).push(r.permission);
           S.pf = null; S.dirty = false;
-          toast(r.permission.status === 'APPROVED' ? 'Izin tercatat & disetujui ✓' : 'Pengajuan terkirim ✓ Menunggu persetujuan manager');
+          toast(r.permission.type === 'CARI_FOOTAGE' ? 'Izin cari footage tercatat ✓ Tiba paling lambat ' + hm(attCfg().footageMax) : r.permission.status === 'APPROVED' ? 'Izin tercatat & disetujui ✓' : 'Pengajuan terkirim ✓ Menunggu persetujuan manager');
           render();
         }).catch(function (e) { sb.disabled = false; sb.textContent = 'Coba lagi'; handleErr(e); });
       } else if (kind === 'pin') {
@@ -3938,7 +4104,8 @@
     window.addEventListener('hashchange', function () { closeModal(); render(); window.scrollTo(0, 0); });
     window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); S.installEvt = e; if (canRerender()) render(); });
     window.addEventListener('appinstalled', function () { S.installEvt = null; closeModal(); toast('Aplikasi terpasang ✓ Cari "KPI Tracker" di Start Menu / layar utama.'); render(); });
-    if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (theme() === 'system' && canRerender()) render(); });
+    if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { applyLook(); if (theme() === 'system' && canRerender()) render(); });
+    applyLook();
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && S.token && Date.now() - (S._lastPoll || 0) > 20000) { S._lastPoll = Date.now(); loadData(true); }
     });

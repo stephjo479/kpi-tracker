@@ -14,17 +14,24 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Comic+Neue:wght@400;700&family=Inter:wght@400;500;600;700&family=Nunito:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>
     // pasang tema sebelum render agar tidak berkedip
     (function () {
       try {
         var t = localStorage.getItem('theme') || 'system';
-        if (t !== 'system') document.documentElement.setAttribute('data-theme', t);
+        var el = document.documentElement;
+        if (t !== 'system') el.setAttribute('data-theme', t);
+        // 1.11: gaya tampilan (klasik / langit / manga / minimalis)
+        var k = localStorage.getItem('skin');
+        if (k === 'sky' || k === 'manga' || k === 'minimal') el.setAttribute('data-skin', k);
+        var dark = t === 'dark' || (t === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+        el.setAttribute('data-mode', dark ? 'dark' : 'light');
       } catch (e) { }
     })();
   </script>
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/themes.css">
 </head>
 <body>
   <div id="app"></div>

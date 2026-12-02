@@ -4,7 +4,7 @@ importScripts('version.js');
 var CACHE = 'kpi-tracker-' + APP_VERSION;
 var SHELL = [
   './', 'index.html', 'version.js', 'config.js', 'manifest.webmanifest',
-  'css/style.css', 'js/kpi.js', 'js/charts.js', 'js/api.js', 'js/i18n.js', 'js/i18n-dict.js', 'js/demo.js', 'js/app.js',
+  'css/style.css', 'css/themes.css', 'js/kpi.js', 'js/charts.js', 'js/api.js', 'js/i18n.js', 'js/i18n-dict.js', 'js/demo.js', 'js/app.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'
 ];
 

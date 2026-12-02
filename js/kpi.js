@@ -12,6 +12,14 @@
  *   Capaian output    = total jumlah di laporan ÷ target periode
  *   Disiplin laporan  = hari dihitung yang ada laporannya (laporan output ATAU laporan presensi pulang) ÷ hari dihitung
  *   Kehadiran         = (tepat waktu × 100% + terlambat × nilai terlambat + alpa × 0%) ÷ hari wajib hadir
+ *   Izin CARI FOOTAGE (1.11): izin harian tanpa persetujuan. Bila izin sudah ditulis dan presensi masuk paling lambat
+ *     FOOTAGE_MAX_TIME (awal 11:00), hari itu TIDAK dihitung terlambat (nilai kehadiran 100%, tanpa denda) dan dicatat
+ *     sebagai "Cari footage". Datang lewat batas itu = terlambat (dihitung dari batas), kecuali ada izin terlambat yang disetujui.
+ *   KONSISTENSI HARIAN (1.12) — hanya untuk pekerjaan yang dinilai dari JUMLAH per hari (channel COUNT & tugas khusus COUNT):
+ *     Hari capai target = hari kerja yang jumlah laporannya >= target hari itu. Konsistensi = hari capai target ÷ hari bertarget.
+ *     Hari ini yang belum capai target belum dihitung (masih berjalan). Hari izin/sakit/cuti tidak dihitung dan tidak memutus streak.
+ *     Streak = jumlah hari bertarget berturut-turut yang capai target sampai hari terakhir periode.
+ *     Skor KPI ditambah: konsistensi × WEIGHT_CONSISTENCY. Karyawan tanpa target jumlah (hanya progres proyek / tugas %) tidak terpengaruh.
  *   Skor KPI          = (min(capaian,100%) × bobot output + disiplin × bobot laporan + kehadiran × bobot kehadiran) ÷ total bobot
  *   Manager & Bos (kolom POSITION = MANAGER / BOSS) tidak masuk peringkat KPI (tetapi tetap ikut absensi, kecuali Bos).
  *
@@ -75,11 +83,13 @@ var KPI = (function () {
       lateGrace: num(pick(c, 'lateGrace', 'LATE_GRACE_MIN'), 0),
       lateScore: num(pick(c, 'lateScore', 'ATTENDANCE_LATE_SCORE'), 50) / 100,
       lateFine: num(pick(c, 'lateFine', 'LATE_FINE'), 10000),
+      footageMax: toMin(pick(c, 'footageMax', 'FOOTAGE_MAX_TIME', '11:00')) != null ? toMin(pick(c, 'footageMax', 'FOOTAGE_MAX_TIME', '11:00')) : 660,
       attendanceStart: String(pick(c, 'attendanceStart', 'ATTENDANCE_START', '') || '').slice(0, 10),
       goLive: String(pick(c, 'goLive', 'GO_LIVE_DATE', '') || '').slice(0, 10),
       longformDays: num(pick(c, 'longformDays', 'LONGFORM_DAYS'), 3),
       shortsDays: num(pick(c, 'shortsDays', 'SHORTS_DAYS'), 1),
-      weightOutcome: num(pick(c, 'weightOutcome', 'WEIGHT_OUTCOME'), 0)
+      weightOutcome: num(pick(c, 'weightOutcome', 'WEIGHT_OUTCOME'), 0),
+      weightConsistency: num(pick(c, 'weightConsistency', 'WEIGHT_CONSISTENCY'), 0)
     };
   }
 
@@ -152,18 +162,19 @@ var KPI = (function () {
 
   /* ------------------------- ABSENSI ------------------------- */
   var EXCUSE_TYPES = ['TIDAK_MASUK', 'SAKIT', 'CUTI'];
-  /** Izin yang DISETUJUI → { NAMA: { excused: {tgl: tipe}, lateOk: {tgl: true} } } */
+  /** Izin yang DISETUJUI → { NAMA: { excused: {tgl: tipe}, lateOk: {tgl: true}, footage: {tgl: true} } } */
   function permIndex(perms) {
     var idx = {};
     (perms || []).forEach(function (p) {
       if (up(p.status) !== 'APPROVED' || !p.from) return;
       var n = up(p.name), t = up(p.type);
-      var o = idx[n] = idx[n] || { excused: {}, lateOk: {} };
+      var o = idx[n] = idx[n] || { excused: {}, lateOk: {}, footage: {} };
       var to = p.to && p.to >= p.from ? p.to : p.from;
       if (to > addDays(p.from, 62)) to = addDays(p.from, 62);
       eachDay(p.from, to, function (d) {
         if (EXCUSE_TYPES.indexOf(t) >= 0) o.excused[d] = t;
         else if (t === 'TERLAMBAT') o.lateOk[d] = true;
+        else if (t === 'CARI_FOOTAGE') o.footage[d] = true;
       });
     });
     return idx;
@@ -174,6 +185,19 @@ var KPI = (function () {
     return idx;
   }
   function lateMinutes(rec, cfg) { var m = toMin(rec && rec.in); return m == null ? 0 : Math.max(0, m - cfg.workStart); }
+  /**
+   * Status jam masuk pada 1 hari kerja. p = izin orang itu dari permIndex ({ lateOk, footage }).
+   * → { code: 'TEPAT' | 'FOOTAGE' | 'TERLAMBAT_IZIN' | 'TERLAMBAT', lateMin, footage (ada izin cari footage hari itu) }
+   */
+  function arrival(rec, cfg, p, d) {
+    var m = toMin(rec && rec.in), lm = m == null ? 0 : Math.max(0, m - cfg.workStart);
+    var f = !!(p && p.footage && p.footage[d]);
+    if (lm <= cfg.lateGrace) return { code: 'TEPAT', lateMin: 0, footage: f };
+    if (f && m <= cfg.footageMax) return { code: 'FOOTAGE', lateMin: 0, footage: true };
+    var late = f ? Math.max(1, m - cfg.footageMax) : lm;
+    if (p && p.lateOk && p.lateOk[d]) return { code: 'TERLAMBAT_IZIN', lateMin: late, footage: f };
+    return { code: 'TERLAMBAT', lateMin: late, footage: f };
+  }
 
   /**
    * Rekap absensi per orang.
@@ -189,10 +213,10 @@ var KPI = (function () {
     var people = opts.names ? opts.names.map(up) : (opts.employees || []).filter(mustAttend).map(function (e) { return up(e.name); });
     var out = {};
     people.forEach(function (n) {
-      var r = { name: n, workdays: 0, present: 0, onTime: 0, late: 0, excusedLate: 0, lateMin: 0, izin: 0, sakit: 0, cuti: 0,
+      var r = { name: n, workdays: 0, present: 0, onTime: 0, late: 0, excusedLate: 0, footage: 0, lateMin: 0, izin: 0, sakit: 0, cuti: 0,
         alpa: 0, overtimeMin: 0, overtimeDays: 0, early: 0, noCheckout: 0, fines: 0, rate: null, days: {},
         reports: 0, completionSum: 0, completion: null };
-      var a = A[n] || {}, p = P[n] || { excused: {}, lateOk: {} };
+      var a = A[n] || {}, p = P[n] || { excused: {}, lateOk: {}, footage: {} };
       if (from <= to) eachDay(from, to, function (d) {
         var work = isWorkday(d, cfg), rec = a[d], ex = p.excused[d];
         if (rec && (Number(rec.otMin) || 0) > 0) { r.overtimeMin += Number(rec.otMin) || 0; r.overtimeDays++; }
@@ -201,17 +225,17 @@ var KPI = (function () {
         if (ex) { r.days[d] = ex; if (ex === 'SAKIT') r.sakit++; else if (ex === 'CUTI') r.cuti++; else r.izin++; return; }
         if (rec && rec.in) {
           r.workdays++; r.present++;
-          var lm = lateMinutes(rec, cfg);
-          if (lm > cfg.lateGrace) {
-            if (p.lateOk[d]) { r.excusedLate++; r.days[d] = 'TERLAMBAT_IZIN'; }
-            else { r.late++; r.lateMin += lm; r.fines += cfg.lateFine; r.days[d] = 'TERLAMBAT'; }
-          } else { r.onTime++; r.days[d] = 'TEPAT'; }
+          var ar = arrival(rec, cfg, p, d);
+          if (ar.code === 'FOOTAGE') { r.footage++; r.days[d] = 'FOOTAGE'; }
+          else if (ar.code === 'TERLAMBAT_IZIN') { r.excusedLate++; r.days[d] = 'TERLAMBAT_IZIN'; }
+          else if (ar.code === 'TERLAMBAT') { r.late++; r.lateMin += ar.lateMin; r.fines += cfg.lateFine; r.days[d] = 'TERLAMBAT'; }
+          else { r.onTime++; r.days[d] = 'TEPAT'; }
           if (rec.early) r.early++;
           if (!rec.out && d < today) r.noCheckout++;
         } else if (d < today) { r.workdays++; r.alpa++; r.days[d] = 'ALPA'; }
       });
-      var n2 = r.onTime + r.excusedLate + r.late + r.alpa;
-      r.rate = n2 ? (r.onTime + r.excusedLate + r.late * cfg.lateScore) / n2 : null;
+      var n2 = r.onTime + r.footage + r.excusedLate + r.late + r.alpa;
+      r.rate = n2 ? (r.onTime + r.footage + r.excusedLate + r.late * cfg.lateScore) / n2 : null;
       r.completion = r.reports ? r.completionSum / r.reports / 100 : null;
       out[n] = r;
     });
@@ -329,11 +353,12 @@ var KPI = (function () {
       if (!k || excluded[k]) return null;
       if (!emps[k]) {
         var ex = (P[k] || {}).excused || {};
-        emps[k] = { name: k, channels: {}, target: 0, actual: 0, progTarget: 0, progActual: 0, taskTarget: 0, taskActual: 0, nCount: 0, nProg: 0, nTask: 0, reportDays: {}, daily: {}, divisions: {}, days: days.filter(function (d) { return !ex[d]; }), excused: days.length - days.filter(function (d) { return !ex[d]; }).length };
+        emps[k] = { name: k, channels: {}, target: 0, actual: 0, progTarget: 0, progActual: 0, taskTarget: 0, taskActual: 0, nCount: 0, nProg: 0, nTask: 0, reportDays: {}, daily: {}, cons: {}, divisions: {}, days: days.filter(function (d) { return !ex[d]; }), excused: days.length - days.filter(function (d) { return !ex[d]; }).length };
         order.push(k);
       }
       return emps[k];
     }
+    function consAdd(e, d, t, a) { var c = e.cons[d] || (e.cons[d] = { t: 0, a: 0 }); c.t += t; c.a += a; }
     function chRow(e, key) {
       if (!e.channels[key]) {
         var c = chByKey[key] || { key: key, name: key, division: 'OTHER' };
@@ -377,6 +402,7 @@ var KPI = (function () {
         row.target += t; e.target += t;
         if (!e.daily[d]) e.daily[d] = { t: 0, a: 0 };
         e.daily[d].t += t;
+        consAdd(e, d, t, 0);
       });
     });
 
@@ -397,7 +423,7 @@ var KPI = (function () {
         var tt = count ? Math.max(0, Number(t.target) || 0) : (span ? 1 / span : 0);
         if (!tt) return;
         row.target += tt;
-        if (count) e.target += tt; else e.taskTarget += tt;
+        if (count) { e.target += tt; consAdd(e, d, tt, 0); } else e.taskTarget += tt;
         if (!e.daily[d]) e.daily[d] = { t: 0, a: 0 };
         e.daily[d].t += tt;
       });
@@ -409,7 +435,7 @@ var KPI = (function () {
       var x = taskRow[l.taskId]; if (!x || x.e !== e) return;
       var v = x.row.mode === 'COUNT' ? Number(l.qty) || 0 : ((Number(l.to) || 0) - (Number(l.from) || 0)) / 100;
       x.row.actual += v;
-      if (x.row.mode === 'COUNT') e.actual += v; else e.taskActual += v;
+      if (x.row.mode === 'COUNT') { e.actual += v; consAdd(e, l.date, 0, v); } else e.taskActual += v;
       if (!e.daily[l.date]) e.daily[l.date] = { t: 0, a: 0 };
       e.daily[l.date].a += v;
     });
@@ -421,6 +447,7 @@ var KPI = (function () {
       e.reportDays[r.date] = true;
       if (isProgFor(e.name, r.channel)) return; // pekerjaan long-form dinilai dari progres proyek, bukan jumlah
       e.actual += q;
+      consAdd(e, r.date, 0, q);
       chRow(e, r.channel).actual += q;
       if (!e.daily[r.date]) e.daily[r.date] = { t: 0, a: 0 };
       e.daily[r.date].a += q;
@@ -471,6 +498,19 @@ var KPI = (function () {
         a = attendanceRecap({ attendance: opts.attendance, permissions: opts.permissions, from: from, to: to, today: today, config: cfg, names: [k] }).map[k];
       }
       var attendance = a ? a.rate : null;
+      // 1.12: konsistensi harian (hari capai target) & streak
+      var cs = { hit: 0, days: 0, streak: 0, best: 0, map: {} }, run = 0;
+      e.days.forEach(function (d) {
+        var c = e.cons[d];
+        if (!c || !(c.t > 0)) return;
+        var okDay = c.a + 1e-9 >= c.t;
+        if (d === today && !okDay) { cs.map[d] = 'OPEN'; return; }
+        cs.days++;
+        if (okDay) { cs.hit++; run++; if (run > cs.best) cs.best = run; } else run = 0;
+        cs.map[d] = okDay ? 'HIT' : 'MISS';
+      });
+      cs.streak = run;
+      var consistency = cs.days ? cs.hit / cs.days : null;
       var chans = Object.keys(e.channels).map(function (key) {
         var c = e.channels[key];
         if (c.mode === 'TASK') {
@@ -492,6 +532,7 @@ var KPI = (function () {
         var w = cfg.weightOutput + cfg.weightDiscipline, s = Math.min(achievement, 1) * cfg.weightOutput + (discipline || 0) * cfg.weightDiscipline;
         if (attendance != null) { w += cfg.weightAttendance; s += attendance * cfg.weightAttendance; }
         if (outcome != null && cfg.weightOutcome > 0) { w += cfg.weightOutcome; s += Math.min(outcome, 1) * cfg.weightOutcome; }
+        if (consistency != null && cfg.weightConsistency > 0) { w += cfg.weightConsistency; s += consistency * cfg.weightConsistency; }
         score = Math.round(s / (w || 1) * 100);
       }
       return {
@@ -510,6 +551,8 @@ var KPI = (function () {
         attendance: attendance,
         att: a,
         outcome: outcome,
+        consistency: consistency,
+        consist: cs,
         score: score,
         grade: grade(score),
         channels: chans,
@@ -526,6 +569,7 @@ var KPI = (function () {
     var scored = list.filter(function (e) { return e.score != null; });
     var withAtt = list.filter(function (e) { return e.attendance != null; });
     var withOut = list.filter(function (e) { return e.outcome != null; });
+    var withCons = list.filter(function (e) { return e.consistency != null; });
     var tT = 0, tA = 0;
     list.forEach(function (e) { if (e.unit) return; tT += e.target; tA += e.actual; });
     var summary = {
@@ -537,6 +581,7 @@ var KPI = (function () {
       avgDiscipline: scored.length ? scored.reduce(function (s, e) { return s + (e.discipline || 0); }, 0) / scored.length : null,
       avgAttendance: withAtt.length ? withAtt.reduce(function (s, e) { return s + e.attendance; }, 0) / withAtt.length : null,
       avgOutcome: withOut.length ? withOut.reduce(function (s, e) { return s + e.outcome; }, 0) / withOut.length : null,
+      avgConsistency: withCons.length ? withCons.reduce(function (s, e) { return s + e.consistency; }, 0) / withCons.length : null,
       workdays: days.length,
       days: days
     };
@@ -545,7 +590,7 @@ var KPI = (function () {
 
   return {
     compute: compute, attendanceRecap: attendanceRecap, periodRange: periodRange, grade: grade, dailyTarget: dailyTarget,
-    isLeader: isLeader, mustAttend: mustAttend, toMin: toMin, lateMinutes: lateMinutes, permIndex: permIndex,
+    isLeader: isLeader, mustAttend: mustAttend, toMin: toMin, lateMinutes: lateMinutes, arrival: arrival, permIndex: permIndex,
     normalizeConfig: normalizeConfig, addDays: addDays, dow: dow, workdays: workdays, channelGrowth: channelGrowth, channelOutcome: channelOutcome, channelMembers: channelMembers,
     isWorkday: isWorkday, monthStart: monthStart, monthEnd: monthEnd, eachDay: eachDay
   };

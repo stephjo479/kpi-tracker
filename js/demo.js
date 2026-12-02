@@ -103,8 +103,8 @@ var Demo = (function () {
         WEIGHT_OUTPUT: '80', WEIGHT_DISCIPLINE: '20', SYNC_CURRENT_RESULT: 'TRUE', EMPLOYEE_SEE_ALL: 'FALSE',
         BACKDATE_DAYS: '3', REPORT_DAYS_LOADED: '120', YT_SYNC_HOURS: '3', YT_MAX_VIDEOS: '50',
         REMINDER_DAYS_BEFORE: '5', REMINDER_EMAILS: '', REMINDER_HOUR: '8',
-        WORK_START: '09:00', WORK_END: '17:00', LATE_GRACE_MIN: '0', LATE_FINE: '10000', ATTENDANCE_LATE_SCORE: '50', WEIGHT_ATTENDANCE: '20',
-        ATTENDANCE_START: KPI.addDays(t, -30), WEIGHT_OUTCOME: '20', GEO_MODE: 'OFF', OFFICE_LAT: '', OFFICE_LNG: '', OFFICE_RADIUS_M: '150', GEO_MAX_ACCURACY_M: '1000',
+        WORK_START: '09:00', WORK_END: '17:00', LATE_GRACE_MIN: '0', LATE_FINE: '10000', FOOTAGE_MAX_TIME: '11:00', ATTENDANCE_LATE_SCORE: '50', WEIGHT_ATTENDANCE: '20',
+        ATTENDANCE_START: KPI.addDays(t, -30), WEIGHT_OUTCOME: '20', WEIGHT_CONSISTENCY: '20', REPORT_REMINDER_ENABLED: 'TRUE', REPORT_REMINDER_HOUR: '16', DAILY_DIGEST_ENABLED: 'TRUE', DAILY_DIGEST_HOUR: '18', DAILY_DIGEST_TO: '', GEO_MODE: 'OFF', OFFICE_LAT: '', OFFICE_LNG: '', OFFICE_RADIUS_M: '150', GEO_MAX_ACCURACY_M: '1000',
         WEEKLY_REPORT_ENABLED: 'TRUE', WEEKLY_REPORT_TO: 'owner@contoh.com:id, bos@contoh.com:ko', WEEKLY_REPORT_DAY: '1', WEEKLY_REPORT_HOUR: '8', BACKUP_ENABLED: 'TRUE', BACKUP_KEEP: '8'
       },
       lastSync: Date.now() - 42 * 60 * 1000,
@@ -410,10 +410,13 @@ var Demo = (function () {
         list.push(ex);
         try { save(); } catch (e) { ex._photo = ''; save(); }
       }
-      var lm = work ? Math.max(0, KPI.toMin(ex.in) - 540) : 0;
+      var dcfg = KPI.normalizeConfig(d.config);
+      var ar = KPI.arrival(ex, dcfg, KPI.permIndex((d.permissions || []).filter(function (p) { return p.name === u.name; }))[u.name] || {}, n.date);
+      var isLate = work && (ar.code === 'TERLAMBAT' || ar.code === 'TERLAMBAT_IZIN');
+      var lm = work ? ar.lateMin : 0;
       var lp = (d.permissions || []).filter(function (p) { return p.name === u.name && p.type === 'TERLAMBAT' && p.from === n.date && p.status !== 'REJECTED'; })[0];
       var pub = Object.assign({}, ex, { hasPhoto: true, todoCount: (ex.todo || []).length }); delete pub._photo;
-      return { already: false, record: pub, workday: work, late: lm > 0, lateMin: lm, fine: lm > 0 && !(lp && lp.status === 'APPROVED') ? 10000 : 0, latePermission: lp ? lp.status : null, serverTime: new Date().toISOString(), geo: { status: ex.geo || '', dist: ex.dist, radius: Number(d.config.OFFICE_RADIUS_M) || 150 } };
+      return { already: false, record: pub, workday: work, late: isLate, lateMin: lm, fine: isLate && ar.code === 'TERLAMBAT' ? 10000 : 0, footage: work && ar.code === 'FOOTAGE', footageMissed: isLate && ar.footage, footageMax: d.config.FOOTAGE_MAX_TIME || '11:00', latePermission: lp ? lp.status : null, serverTime: new Date().toISOString(), geo: { status: ex.geo || '', dist: ex.dist, radius: Number(d.config.OFFICE_RADIUS_M) || 150 } };
     },
     checkOut: function (b, u) {
       var d = load(), n = nowJkt();
@@ -441,9 +444,22 @@ var Demo = (function () {
     submitPermission: function (b, u) {
       var d = load(), p = b.permission || {};
       if (String(p.reason || '').trim().length < 3) throw new Error('Tuliskan alasan/keterangan izin.');
-      var name = u.role === 'ADMIN' && p.name ? p.name : u.name, auto = name !== u.name;
+      var name = u.role === 'ADMIN' && p.name ? p.name : u.name, byAdmin = name !== u.name, footage = p.type === 'CARI_FOOTAGE', auto = byAdmin || footage;
+      if (footage) {
+        var n = nowJkt(), fmax = KPI.normalizeConfig(d.config).footageMax;
+        if (String(p.reason || '').trim().length < 10) throw new Error('Tulis footage apa yang dicari dan untuk pekerjaan / channel apa (minimal 10 huruf).');
+        if (!byAdmin) {
+          if (p.from < n.date) throw new Error('Izin cari footage tidak bisa ditulis untuk tanggal yang sudah lewat. Hubungi manager.');
+          if (p.from === n.date) {
+            if ((d.attendance || []).some(function (a) { return a.name === name && a.date === n.date && a.in; })) throw new Error('Kamu sudah presensi masuk hari ini. Izin cari footage harus ditulis SEBELUM presensi masuk.');
+            if (n.min > fmax) throw new Error('Sudah lewat batas cari footage (' + (d.config.FOOTAGE_MAX_TIME || '11:00') + '). Ajukan "Izin terlambat" dengan alasannya.');
+          }
+        }
+        if ((d.permissions || []).some(function (x) { return x.name === name && x.type === 'CARI_FOOTAGE' && x.from === p.from && x.status !== 'REJECTED'; })) throw new Error('Izin cari footage untuk tanggal itu sudah ada.');
+        p.to = p.from; p.time = d.config.FOOTAGE_MAX_TIME || '11:00';
+      }
       var rec = { id: 'DP' + Date.now().toString(36), created: new Date().toISOString(), name: name, type: p.type, from: p.from, to: p.to || p.from, time: p.time || '', reason: p.reason,
-        hasAttachment: !!(p.attachment && p.attachment.data), _att: p.attachment || null, status: auto ? 'APPROVED' : 'PENDING', reviewedBy: auto ? u.name : '', reviewNote: auto ? 'Diinput oleh admin' : '', reviewedAt: auto ? new Date().toISOString() : '' };
+        hasAttachment: !!(p.attachment && p.attachment.data), _att: p.attachment || null, status: auto ? 'APPROVED' : 'PENDING', reviewedBy: byAdmin ? u.name : footage ? 'OTOMATIS' : '', reviewNote: byAdmin ? 'Diinput oleh admin' : footage ? 'Izin cari footage: tanpa persetujuan' : '', reviewedAt: auto ? new Date().toISOString() : '' };
       (d.permissions = d.permissions || []).push(rec);
       try { save(); } catch (e) { }
       var pub = Object.assign({}, rec); delete pub._att;
@@ -583,7 +599,7 @@ var Demo = (function () {
       if (!name) throw new Error('Nama wajib diisi.');
       var f = d.employees.filter(function (x) { return x.name === name; })[0];
       var pin = e.login === false ? '' : String(e.pin || (f && f.pin) || Math.floor(100000 + Math.random() * 900000));
-      if (f) { f.role = e.role; f.active = e.active !== false; f.pin = pin; f.position = e.position || 'STAFF'; if (e.notes != null) f.notes = e.notes; if (e.lang !== undefined) f.lang = e.lang; }
+      if (f) { f.role = e.role; f.active = e.active !== false; f.pin = pin; f.position = e.position || 'STAFF'; if (e.notes != null) f.notes = e.notes; if (e.lang !== undefined) f.lang = e.lang; if (e.email !== undefined) f.email = e.email; }
       else d.employees.push({ name: name, role: e.role || 'EMPLOYEE', pin: pin, active: e.active !== false, notes: e.notes || '', position: e.position || 'STAFF' });
       save(); return { employees: d.employees.map(function (x) { return Object.assign({}, x, { position: x.position || 'STAFF', login: !!x.pin }); }) };
     },
@@ -641,6 +657,7 @@ var Demo = (function () {
     },
     deletePayrollItem: function (b) { var d = load(); d.payroll.splice(Number(b.row) - 2, 1); save(); return { payroll: payrollItems() }; },
     sendReminderTest: function () { return { to: ['owner@contoh.com'], date: '', total: 0, items: 0 }; },
+    sendDailyTest: function () { var d = load(); return { to: String(d.config.DAILY_DIGEST_TO || 'owner@contoh.com').split(/[,\s]+/).filter(Boolean) }; },
     sendWeeklyTest: function () { var d = load(); return { to: String(d.config.WEEKLY_REPORT_TO || 'owner@contoh.com').split(',').map(function (x) { var m = x.trim().split(':'); return m[0] + ' (' + (m[1] || 'id') + ')'; }) }; },
     backupNow: function (b, u) {
       var d = load(), name = 'Studio Demo — BACKUP ' + new Date().toISOString().slice(0, 16).replace('T', ' ');
