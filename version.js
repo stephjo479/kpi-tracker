@@ -3,9 +3,12 @@
  * Setiap kali kamu mengubah file aplikasi (html/css/js), naikkan APP_VERSION
  * dan tulis catatannya. Perangkat karyawan akan melihat tombol "Perbarui".
  */
-var APP_VERSION = '1.13.0';
+var APP_VERSION = '1.14.1';
 var APP_RELEASE_DATE = '2026-12-03';
 var APP_RELEASE_NOTES = [
+  'Milestone channel: di halaman tiap channel ada kartu "Milestone monetisasi" (jam tayang menuju 4.000 jam dan subscriber menuju 1.000). Isi jam tayang terbaru dari YouTube Studio lewat tombol "Update jam tayang".',
+  'Fase Shorts: kalau channel yang kamu pegang sudah 4.000 jam tayang, pindahkan sendiri ke fase Shorts dari kartu itu. Langsung berlaku: target long-form di channel itu berhenti dan diganti minimal 4 Shorts per hari untuk channel itu (2 channel fase Shorts = 8, 3 channel = 12). Publish maksimal 3 Shorts per channel per hari.',
+  'Ganti hari: saat mengajukan "Izin tidak masuk", kamu bisa mengisi tanggal ganti hari di hari libur (mis. Sabtu). Setelah disetujui, di tanggal itu berlaku seperti hari kerja biasa (presensi, laporan, target, denda terlambat), dan aplikasi mengingatkanmu sehari sebelumnya.',
   'Perbarui daftar channel sendiri: di Beranda → "Perbarui daftar", tempel link channel YouTube baru (boleh banyak sekaligus, boleh langsung tempel pesan berisi link) dan tandai channel yang sudah tidak jalan. Setelah disetujui manager, daftar channel & target KPI-mu langsung menyesuaikan.',
   'Untuk manager: semua usulan muncul di Admin → Channel dan bisa disetujui sekaligus dengan satu klik. Channel baru dibuat otomatis (nama dari YouTube), channel lama dilepas dengan riwayat sehingga KPI hari-hari sebelumnya tidak berubah.',
   'Absensi per periode gajian: di Absensi, pilih "Periode gajian" untuk melihat keterlambatan & denda dari tanggal gajian bulan lalu sampai sehari sebelum gajian berikutnya. Skor KPI tetap dihitung per bulan kalender.',

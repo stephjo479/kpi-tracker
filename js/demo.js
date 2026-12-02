@@ -104,7 +104,7 @@ var Demo = (function () {
         BACKDATE_DAYS: '3', REPORT_DAYS_LOADED: '120', YT_SYNC_HOURS: '3', YT_MAX_VIDEOS: '50',
         REMINDER_DAYS_BEFORE: '5', REMINDER_EMAILS: '', REMINDER_HOUR: '8',
         WORK_START: '09:00', WORK_END: '17:00', LATE_GRACE_MIN: '0', LATE_FINE: '10000', FOOTAGE_MAX_TIME: '11:00', ATTENDANCE_LATE_SCORE: '50', WEIGHT_ATTENDANCE: '20',
-        ATTENDANCE_START: KPI.addDays(t, -30), WEIGHT_OUTCOME: '20', WEIGHT_CONSISTENCY: '20', REPORT_REMINDER_ENABLED: 'TRUE', REPORT_REMINDER_HOUR: '16', DAILY_DIGEST_ENABLED: 'TRUE', DAILY_DIGEST_HOUR: '18', DAILY_DIGEST_TO: '', GEO_MODE: 'OFF', OFFICE_LAT: '', OFFICE_LNG: '', OFFICE_RADIUS_M: '150', GEO_MAX_ACCURACY_M: '1000',
+        ATTENDANCE_START: KPI.addDays(t, -30), WEIGHT_OUTCOME: '20', WEIGHT_CONSISTENCY: '20', WATCH_HOURS_GOAL: '4000', SUBS_GOAL: '1000', SHORTS_PER_CHANNEL: '4', SHORTS_PUBLISH_MAX: '3', SWAP_REMINDER_HOUR: '9', REPORT_REMINDER_ENABLED: 'TRUE', REPORT_REMINDER_HOUR: '16', DAILY_DIGEST_ENABLED: 'TRUE', DAILY_DIGEST_HOUR: '18', DAILY_DIGEST_TO: '', GEO_MODE: 'OFF', OFFICE_LAT: '', OFFICE_LNG: '', OFFICE_RADIUS_M: '150', GEO_MAX_ACCURACY_M: '1000',
         WEEKLY_REPORT_ENABLED: 'TRUE', WEEKLY_REPORT_TO: 'owner@contoh.com:id, bos@contoh.com:ko', WEEKLY_REPORT_DAY: '1', WEEKLY_REPORT_HOUR: '8', BACKUP_ENABLED: 'TRUE', BACKUP_KEEP: '8'
       },
       lastSync: Date.now() - 42 * 60 * 1000,
@@ -322,7 +322,7 @@ var Demo = (function () {
       }),
       permissions: (d.permissions || []).filter(function (p) { return admin || p.name === u.name || (seeAll && p.status === 'APPROVED'); }).map(function (p) {
         if (admin || p.name === u.name) { var c = Object.assign({}, p); delete c._att; return c; }
-        return { id: p.id, name: p.name, type: p.type, from: p.from, to: p.to, status: p.status };
+        return { id: p.id, name: p.name, type: p.type, from: p.from, to: p.to, status: p.status, swap: p.swap || [] };
       }),
       ytLastSync: d.lastSync
     };
@@ -403,7 +403,7 @@ var Demo = (function () {
       if (u.position === 'BOSS') throw new Error('Akun ini tidak memakai absensi.');
       var d = load(), n = nowJkt(), list = d.attendance = d.attendance || [];
       var ex = list.filter(function (a) { return a.name === u.name && a.date === n.date; })[0];
-      var work = KPI.dow(n.date) <= 5;
+      var work = KPI.dow(n.date) <= 5 || (d.permissions || []).some(function (p) { return p.name === u.name && p.status === 'APPROVED' && (p.swap || []).indexOf(n.date) >= 0; });
       if (!ex) {
         if (!b.photo || !b.photo.data) throw new Error('Foto kedatangan wajib diambil langsung dari kamera.');
         var todo = (b.todo || []).filter(function (t) { return String(t.text || '').trim().length >= 2; });
@@ -461,7 +461,7 @@ var Demo = (function () {
         p.to = p.from; p.time = d.config.FOOTAGE_MAX_TIME || '11:00';
       }
       var rec = { id: 'DP' + Date.now().toString(36), created: new Date().toISOString(), name: name, type: p.type, from: p.from, to: p.to || p.from, time: p.time || '', reason: p.reason,
-        hasAttachment: !!(p.attachment && p.attachment.data), _att: p.attachment || null, status: auto ? 'APPROVED' : 'PENDING', reviewedBy: byAdmin ? u.name : footage ? 'OTOMATIS' : '', reviewNote: byAdmin ? 'Diinput oleh admin' : footage ? 'Izin cari footage: tanpa persetujuan' : '', reviewedAt: auto ? new Date().toISOString() : '' };
+        swap: p.type === 'TIDAK_MASUK' ? (p.swap || []).filter(Boolean).sort() : [], hasAttachment: !!(p.attachment && p.attachment.data), _att: p.attachment || null, status: auto ? 'APPROVED' : 'PENDING', reviewedBy: byAdmin ? u.name : footage ? 'OTOMATIS' : '', reviewNote: byAdmin ? 'Diinput oleh admin' : footage ? 'Izin cari footage: tanpa persetujuan' : '', reviewedAt: auto ? new Date().toISOString() : '' };
       (d.permissions = d.permissions || []).push(rec);
       try { save(); } catch (e) { }
       var pub = Object.assign({}, rec); delete pub._att;
@@ -568,6 +568,23 @@ var Demo = (function () {
     });
     if (!n) throw new Error('Tidak ada perubahan baru untuk diajukan (mungkin sudah diajukan sebelumnya).');
     save(); return { added: n, requests: list.filter(function (r) { return r.status === 'PENDING'; }) };
+  };
+  AUTH.setChannelMilestone = function (b, u) {
+    var d = load(), c = d.channels.filter(function (x) { return x.key === b.key; })[0], admin = u.role === 'ADMIN';
+    if (!c) throw new Error('Channel tidak ditemukan. Muat ulang data lalu coba lagi.');
+    if (!admin && c.employees.indexOf(u.name) < 0) throw new Error('Hanya pemegang channel ini atau manager yang bisa memperbarui milestone-nya.');
+    var goal = Number(d.config.WATCH_HOURS_GOAL) || 4000, total = Number(d.config.SHORTS_PER_CHANNEL) || 4;
+    if (b.watchHours !== '' && b.watchHours != null) c.watchHours = Number(b.watchHours) || 0;
+    var toShorts = !!b.toShorts && c.phase !== 'SHORTS', toLong = !!b.toLongform && c.phase === 'SHORTS' && admin;
+    if (toShorts && !admin && !((c.watchHours || 0) >= goal)) throw new Error('Fase Shorts baru bisa dipilih setelah jam tayang mencapai ' + goal + ' jam. Isi jam tayang terbaru dari YouTube Studio.');
+    var plain = function (m) { return { name: m.name, label: m.label, mode: m.mode, target: m.mode === 'COUNT' ? m.target : '' }; };
+    if (toShorts) { c.phase = 'SHORTS'; c.phaseDate = today(); }
+    if (toLong) { c.phase = ''; c.phaseDate = today(); applyMembers(c, KPI.channelMembers(c).map(function (m) { return m.label === 'Shorts' ? { name: m.name, label: 'Long-form', mode: 'COUNT', target: 1 } : plain(m); })); }
+    if (toShorts || toLong) c.employees.forEach(function (n) {
+      var sh = d.channels.filter(function (x) { return x.phase === 'SHORTS' && x.employees.indexOf(n) >= 0; });
+      sh.forEach(function (x) { applyMembers(x, KPI.channelMembers(x).map(function (m) { return m.name === n ? { name: n, label: 'Shorts', mode: 'COUNT', target: total } : plain(m); })); });
+    });
+    save(); return { ok: true, key: c.key, phase: c.phase || '', watchHours: c.watchHours || 0 };
   };
   AUTH.cancelChannelRequest = function (b, u) {
     var d = load(); d.channelRequests = (d.channelRequests || []).filter(function (r) { return !(r.id === b.id && r.status === 'PENDING' && (r.employee === u.name || u.role === 'ADMIN')); }); save(); return { ok: true };

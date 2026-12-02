@@ -15,6 +15,9 @@
  *   Izin CARI FOOTAGE (1.11): izin harian tanpa persetujuan. Bila izin sudah ditulis dan presensi masuk paling lambat
  *     FOOTAGE_MAX_TIME (awal 11:00), hari itu TIDAK dihitung terlambat (nilai kehadiran 100%, tanpa denda) dan dicatat
  *     sebagai "Cari footage". Datang lewat batas itu = terlambat (dihitung dari batas), kecuali ada izin terlambat yang disetujui.
+ *   GANTI HARI (1.14) — izin tidak masuk yang DISETUJUI boleh punya tanggal ganti hari (p.swap = ['yyyy-mm-dd', ...]) di hari libur.
+ *     Pada tanggal itu, orang tersebut diperlakukan seperti hari kerja biasa: target & laporan dihitung, wajib presensi,
+ *     terlambat & denda berlaku, tidak hadir = alpa. Orang lain tidak terpengaruh.
  *   KONSISTENSI HARIAN (1.12) — hanya untuk pekerjaan yang dinilai dari JUMLAH per hari (channel COUNT & tugas khusus COUNT):
  *     Hari capai target = hari kerja yang jumlah laporannya >= target hari itu. Konsistensi = hari capai target ÷ hari bertarget.
  *     Hari ini yang belum capai target belum dihitung (masih berjalan). Hari izin/sakit/cuti tidak dihitung dan tidak memutus streak.
@@ -162,13 +165,21 @@ var KPI = (function () {
 
   /* ------------------------- ABSENSI ------------------------- */
   var EXCUSE_TYPES = ['TIDAK_MASUK', 'SAKIT', 'CUTI'];
-  /** Izin yang DISETUJUI → { NAMA: { excused: {tgl: tipe}, lateOk: {tgl: true}, footage: {tgl: true} } } */
+  /** Tanggal ganti hari sebuah izin: array / teks "2026-12-12, 2026-12-19" → ['2026-12-12', '2026-12-19'] */
+  function swapDates(p) {
+    var v = p && p.swap;
+    if (!v) return [];
+    if (typeof v === 'string') v = v.split(/[,;\s]+/);
+    return (v || []).map(function (x) { return String(x || '').slice(0, 10); }).filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x); });
+  }
+  /** Izin yang DISETUJUI → { NAMA: { excused: {tgl: tipe}, lateOk: {tgl: true}, footage: {tgl: true}, swap: {tglGantiHari: tglIzin} } } */
   function permIndex(perms) {
     var idx = {};
     (perms || []).forEach(function (p) {
       if (up(p.status) !== 'APPROVED' || !p.from) return;
       var n = up(p.name), t = up(p.type);
-      var o = idx[n] = idx[n] || { excused: {}, lateOk: {}, footage: {} };
+      var o = idx[n] = idx[n] || { excused: {}, lateOk: {}, footage: {}, swap: {} };
+      swapDates(p).forEach(function (d) { o.swap[d] = p.from; });
       var to = p.to && p.to >= p.from ? p.to : p.from;
       if (to > addDays(p.from, 62)) to = addDays(p.from, 62);
       eachDay(p.from, to, function (d) {
@@ -213,12 +224,14 @@ var KPI = (function () {
     var people = opts.names ? opts.names.map(up) : (opts.employees || []).filter(mustAttend).map(function (e) { return up(e.name); });
     var out = {};
     people.forEach(function (n) {
-      var r = { name: n, workdays: 0, present: 0, onTime: 0, late: 0, excusedLate: 0, footage: 0, lateMin: 0, izin: 0, sakit: 0, cuti: 0,
+      var r = { name: n, workdays: 0, present: 0, onTime: 0, late: 0, excusedLate: 0, footage: 0, swapDays: 0, lateMin: 0, izin: 0, sakit: 0, cuti: 0,
         alpa: 0, overtimeMin: 0, overtimeDays: 0, early: 0, noCheckout: 0, fines: 0, rate: null, days: {},
         reports: 0, completionSum: 0, completion: null };
-      var a = A[n] || {}, p = P[n] || { excused: {}, lateOk: {}, footage: {} };
+      var a = A[n] || {}, p = P[n] || { excused: {}, lateOk: {}, footage: {}, swap: {} };
       if (from <= to) eachDay(from, to, function (d) {
-        var work = isWorkday(d, cfg), rec = a[d], ex = p.excused[d];
+        var swapDay = !isWorkday(d, cfg) && !!(p.swap && p.swap[d]);
+        var work = isWorkday(d, cfg) || swapDay, rec = a[d], ex = p.excused[d];
+        if (swapDay && !ex && (d < today || (rec && rec.in))) r.swapDays++;
         if (rec && (Number(rec.otMin) || 0) > 0) { r.overtimeMin += Number(rec.otMin) || 0; r.overtimeDays++; }
         if (rec && rec.completion !== '' && rec.completion != null && isFinite(Number(rec.completion))) { r.reports++; r.completionSum += Number(rec.completion); }
         if (!work) { if (rec && rec.in) r.days[d] = 'LIBUR_MASUK'; return; }
@@ -361,7 +374,8 @@ var KPI = (function () {
       if (!k || excluded[k]) return null;
       if (!emps[k]) {
         var ex = (P[k] || {}).excused || {};
-        emps[k] = { name: k, channels: {}, target: 0, actual: 0, progTarget: 0, progActual: 0, taskTarget: 0, taskActual: 0, nCount: 0, nProg: 0, nTask: 0, reportDays: {}, daily: {}, cons: {}, divisions: {}, days: days.filter(function (d) { return !ex[d]; }), excused: days.length - days.filter(function (d) { return !ex[d]; }).length };
+        var sw = Object.keys((P[k] || {}).swap || {}).filter(function (d) { return d >= from && d <= effTo && days.indexOf(d) < 0 && !ex[d]; });
+        emps[k] = { name: k, swapDays: sw, channels: {}, target: 0, actual: 0, progTarget: 0, progActual: 0, taskTarget: 0, taskActual: 0, nCount: 0, nProg: 0, nTask: 0, reportDays: {}, daily: {}, cons: {}, divisions: {}, days: days.filter(function (d) { return !ex[d]; }).concat(sw).sort(), excused: days.length - days.filter(function (d) { return !ex[d]; }).length };
         order.push(k);
       }
       return emps[k];
@@ -598,6 +612,7 @@ var KPI = (function () {
 
   return {
     compute: compute, attendanceRecap: attendanceRecap, periodRange: periodRange, grade: grade, dailyTarget: dailyTarget,
+    swapDates: swapDates, isWorkFor: function (d, cfg, p) { return isWorkday(d, cfg) || !!(p && p.swap && p.swap[d]); },
     isLeader: isLeader, mustAttend: mustAttend, toMin: toMin, lateMinutes: lateMinutes, arrival: arrival, permIndex: permIndex,
     normalizeConfig: normalizeConfig, addDays: addDays, dow: dow, workdays: workdays, channelGrowth: channelGrowth, channelOutcome: channelOutcome, channelMembers: channelMembers,
     isWorkday: isWorkday, monthStart: monthStart, monthEnd: monthEnd, eachDay: eachDay,

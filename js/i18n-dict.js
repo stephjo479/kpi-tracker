@@ -1803,4 +1803,62 @@ I18N.patterns([
   ['Dihitung dari tanggal gajian bulan lalu sampai sehari sebelum gajian {0}. Denda di periode ini yang diperhitungkan pada gajian tersebut.', 'Counted from last month’s pay date to the day before payday {0}. Fines in this period are the ones taken into account at that payday.', '지난달 급여일부터 {0} 급여일 전날까지 계산됩니다. 이 기간의 벌금이 해당 급여에 반영됩니다.']
 ]);
 
+/* ---------- 1.14: milestone channel, fase Shorts & ganti hari ---------- */
+I18N.add({
+  'Milestone monetisasi': ['Monetisation milestones', '수익화 마일스톤'],
+  'Fase Shorts': ['Shorts phase', '쇼츠 단계'],
+  'Fase long-form': ['Long-form phase', '롱폼 단계'],
+  'Siap monetisasi 🎉': ['Ready for monetisation 🎉', '수익화 준비 완료 🎉'],
+  'Jam tayang': ['Watch hours', '시청 시간'],
+  'Tercapai': ['Reached', '달성'],
+  'Jam tayang diisi pemegang channel dari YouTube Studio (YouTube tidak membagikannya secara publik). Subscriber diperbarui otomatis.': ['Watch hours are entered by the channel holder from YouTube Studio (YouTube does not share them publicly). Subscribers update automatically.', '시청 시간은 채널 담당자가 YouTube 스튜디오에서 확인해 입력합니다 (YouTube는 이를 공개하지 않음). 구독자는 자동으로 업데이트됩니다.'],
+  'Update jam tayang': ['Update watch hours', '시청 시간 업데이트'],
+  'Pindah ke fase Shorts': ['Move to Shorts phase', '쇼츠 단계로 전환'],
+  'Jam tayang sekarang': ['Current watch hours', '현재 시청 시간'],
+  'Misal: 2350': ['E.g. 2350', '예: 2350'],
+  'Pindah ke fase Shorts sekarang': ['Move to Shorts phase now', '지금 쇼츠 단계로 전환'],
+  'Bisa dipilih setelah jam tayang mencapai target.': ['Available once watch hours reach the target.', '시청 시간이 목표에 도달하면 선택할 수 있습니다.'],
+  'Kembalikan ke fase long-form (target long-form sebelumnya dipulihkan)': ['Return to long-form phase (the previous long-form target is restored)', '롱폼 단계로 되돌리기 (이전 롱폼 목표 복원)'],
+  'Isi jam tayang terbaru.': ['Enter the latest watch hours.', '최신 시청 시간을 입력하세요.'],
+  'Channel pindah ke fase Shorts ✓ Target baru berlaku mulai hari ini': ['Channel moved to Shorts phase ✓ New target applies from today', '채널이 쇼츠 단계로 전환됨 ✓ 새 목표는 오늘부터 적용'],
+  'Channel kembali ke fase long-form ✓': ['Channel back to long-form phase ✓', '채널이 롱폼 단계로 복귀 ✓'],
+  'Jam tayang diperbarui ✓': ['Watch hours updated ✓', '시청 시간 업데이트됨 ✓'],
+  'Milestone channel & fase Shorts': ['Channel milestones & Shorts phase', '채널 마일스톤 및 쇼츠 단계'],
+  'Target jam tayang': ['Watch-hours target', '시청 시간 목표'],
+  'Fase long-form selesai di angka ini.': ['The long-form phase ends at this number.', '이 수치에서 롱폼 단계가 끝납니다.'],
+  'Target subscriber': ['Subscriber target', '구독자 목표'],
+  'Dikejar pada fase Shorts.': ['Pursued during the Shorts phase.', '쇼츠 단계에서 달성할 목표입니다.'],
+  'Shorts per channel per hari': ['Shorts per channel per day', '채널당 하루 쇼츠 수'],
+  'Minimal dibuat untuk tiap channel fase Shorts (2 channel = 8). Berlaku pada perpindahan fase berikutnya.': ['Minimum made for each Shorts-phase channel (2 channels = 8). Applies at the next phase change.', '쇼츠 단계 채널마다 최소 제작 수 (채널 2개 = 8개). 다음 단계 전환부터 적용됩니다.'],
+  'Maks. publish per channel per hari': ['Max. published per channel per day', '채널당 하루 최대 게시 수'],
+  'Ditampilkan sebagai aturan di form laporan.': ['Shown as a rule in the report form.', '보고 양식에 규칙으로 표시됩니다.'],
+  'Jam pengingat ganti hari (H-1, 0–23)': ['Replacement-day reminder hour (day before, 0–23)', '대체 근무일 알림 시각 (전날, 0–23)'],
+  'Isi angka milestone & target Shorts (lebih dari 0).': ['Enter milestone numbers & Shorts target (greater than 0).', '마일스톤 수치와 쇼츠 목표를 입력하세요 (0보다 큰 값).'],
+  'Server (Apps Script) belum versi 1.14.0. Deploy backend terbaru dulu.': ['The server (Apps Script) is not yet version 1.14.0. Deploy the latest backend first.', '서버(Apps Script)가 아직 1.14.0 버전이 아닙니다. 최신 백엔드를 먼저 배포하세요.'],
+  'Server (Apps Script) belum versi 1.14.0. Deploy backend terbaru dulu, baru ganti hari bisa dipakai.': ['The server (Apps Script) is not yet version 1.14.0. Deploy the latest backend first, then replacement days can be used.', '서버(Apps Script)가 아직 1.14.0 버전이 아닙니다. 최신 백엔드를 먼저 배포해야 대체 근무일을 사용할 수 있습니다.'],
+  'Ganti hari': ['Replacement day', '대체 근무일'],
+  'Ganti hari:': ['Replacement day:', '대체 근무일:'],
+  'Hari pengganti': ['Replacement day', '대체 근무일'],
+  'Tambah tanggal ganti hari': ['Add a replacement date', '대체 근무일 추가'],
+  'Isi kalau hari izin ini kamu ganti dengan masuk di hari libur (mis. Sabtu). Di tanggal itu berlaku seperti hari kerja biasa: wajib presensi & lapor, target dihitung, terlambat kena denda. Kamu diingatkan sehari sebelumnya.': ['Fill this in if you make up for this day off by working on a day off (e.g. Saturday). That date counts as a normal workday: check-in & report required, target counted, lateness fined. You are reminded the day before.', '이 휴무일을 휴일(예: 토요일) 근무로 대체하는 경우 입력하세요. 해당 날짜는 일반 근무일과 같습니다: 출근 체크와 보고 필수, 목표 계산, 지각 시 벌금. 전날 알림을 받습니다.'],
+  'Hari ini kamu masuk kerja (hari pengganti).': ['Today is a workday for you (replacement day).', '오늘은 근무일입니다 (대체 근무일).'],
+  'Besok kamu masuk kerja (hari pengganti).': ['Tomorrow is a workday for you (replacement day).', '내일은 근무일입니다 (대체 근무일).'],
+  "Milestone channel: di halaman tiap channel ada kartu \"Milestone monetisasi\" (jam tayang menuju 4.000 jam dan subscriber menuju 1.000). Isi jam tayang terbaru dari YouTube Studio lewat tombol \"Update jam tayang\".": ['Channel milestones: each channel page has a "Monetisation milestones" card (watch hours toward 4,000 and subscribers toward 1,000). Enter the latest watch hours from YouTube Studio with the "Update watch hours" button.', '채널 마일스톤: 각 채널 페이지에 "수익화 마일스톤" 카드가 있습니다 (시청 시간 4,000시간, 구독자 1,000명 목표). "시청 시간 업데이트" 버튼으로 YouTube 스튜디오의 최신 시청 시간을 입력하세요.'],
+  "Fase Shorts: kalau channel yang kamu pegang sudah 4.000 jam tayang, pindahkan sendiri ke fase Shorts dari kartu itu. Langsung berlaku: target long-form di channel itu berhenti dan diganti minimal 4 Shorts per hari untuk channel itu (2 channel fase Shorts = 8, 3 channel = 12). Publish maksimal 3 Shorts per channel per hari.": ['Shorts phase: once a channel you hold reaches 4,000 watch hours, move it to the Shorts phase yourself from that card. It takes effect immediately: the long-form target on that channel stops and is replaced by at least 4 Shorts per day for that channel (2 Shorts-phase channels = 8, 3 channels = 12). Publish at most 3 Shorts per channel per day.', '쇼츠 단계: 담당 채널이 시청 시간 4,000시간에 도달하면 해당 카드에서 직접 쇼츠 단계로 전환하세요. 즉시 적용됩니다: 해당 채널의 롱폼 목표가 종료되고 그 채널에 하루 최소 쇼츠 4개 목표가 적용됩니다 (쇼츠 단계 채널 2개 = 8개, 3개 = 12개). 채널당 하루 최대 3개까지만 게시합니다.'],
+  "Ganti hari: saat mengajukan \"Izin tidak masuk\", kamu bisa mengisi tanggal ganti hari di hari libur (mis. Sabtu). Setelah disetujui, di tanggal itu berlaku seperti hari kerja biasa (presensi, laporan, target, denda terlambat), dan aplikasi mengingatkanmu sehari sebelumnya.": ['Replacement day: when requesting a "Day-off permission" you can add a replacement date on a day off (e.g. Saturday). Once approved, that date counts as a normal workday (check-in, report, target, late fine), and the app reminds you the day before.', '대체 근무일: "결근 사유"를 신청할 때 휴일(예: 토요일)에 대체 근무일을 지정할 수 있습니다. 승인되면 해당 날짜는 일반 근무일로 처리되며(출근 체크, 보고, 목표, 지각 벌금) 앱이 전날 알려 줍니다.']
+});
+I18N.patterns([
+  ['Fase sekarang: long-form untuk mengejar {0} jam tayang. Setelah tercapai, pemegang channel memindahkannya ke fase Shorts untuk mengejar {1} subscriber.', 'Current phase: long-form, chasing {0} watch hours. Once reached, the channel holder moves it to the Shorts phase to chase {1} subscribers.', '현재 단계: 롱폼, 시청 시간 {0}시간 목표. 달성하면 채널 담당자가 쇼츠 단계로 전환해 구독자 {1}명을 목표로 합니다.'],
+  ['Fase sekarang: Shorts untuk mengejar {0} subscriber (sejak {1}). Pemegang channel membuat minimal {2} Shorts per hari untuk channel ini, publish maksimal {3} Shorts per hari.', 'Current phase: Shorts, chasing {0} subscribers (since {1}). The channel holder makes at least {2} Shorts per day for this channel, publishing at most {3} Shorts per day.', '현재 단계: 쇼츠, 구독자 {0}명 목표 ({1}부터). 담당자는 이 채널에 하루 최소 쇼츠 {2}개를 제작하고, 하루 최대 {3}개까지 게시합니다.'],
+  ['Fase sekarang: Shorts untuk mengejar {0} subscriber. Pemegang channel membuat minimal {1} Shorts per hari untuk channel ini, publish maksimal {2} Shorts per hari.', 'Current phase: Shorts, chasing {0} subscribers. The channel holder makes at least {1} Shorts per day for this channel, publishing at most {2} Shorts per day.', '현재 단계: 쇼츠, 구독자 {0}명 목표. 담당자는 이 채널에 하루 최소 쇼츠 {1}개를 제작하고, 하루 최대 {2}개까지 게시합니다.'],
+  ['Lihat di YouTube Studio → Analytics → Jam tayang (365 hari terakhir). Target: {0} jam.', 'See YouTube Studio → Analytics → Watch time (last 365 days). Target: {0} hours.', 'YouTube 스튜디오 → 분석 → 시청 시간(최근 365일)에서 확인하세요. 목표: {0}시간.'],
+  ['Langsung berlaku mulai hari ini: pekerjaan {0} di channel ini menjadi Shorts dengan target {1} Shorts per hari untuk channel ini. Total {#2} channel fase Shorts = {3} Shorts per hari. Publish maksimal {4} Shorts per channel per hari. KPI hari-hari sebelumnya tidak berubah.', 'Takes effect from today: {0}’s work on this channel becomes Shorts with a target of {1} Shorts per day for this channel. {2} Shorts-phase channels in total = {3} Shorts per day. Publish at most {4} Shorts per channel per day. KPI for earlier days does not change.', '오늘부터 즉시 적용: 이 채널에서 {0}의 업무가 쇼츠로 바뀌며, 이 채널 목표는 하루 쇼츠 {1}개입니다. 쇼츠 단계 채널 총 {2}개 = 하루 쇼츠 {3}개. 채널당 하루 최대 {4}개 게시. 이전 날짜의 KPI는 변하지 않습니다.'],
+  ['Langsung berlaku mulai hari ini: pekerjaan {0} di channel ini menjadi Shorts dengan target {1} Shorts per hari untuk channel ini. Publish maksimal {2} Shorts per channel per hari. KPI hari-hari sebelumnya tidak berubah.', 'Takes effect from today: {0}’s work on this channel becomes Shorts with a target of {1} Shorts per day for this channel. Publish at most {2} Shorts per channel per day. KPI for earlier days does not change.', '오늘부터 즉시 적용: 이 채널에서 {0}의 업무가 쇼츠로 바뀌며, 이 채널 목표는 하루 쇼츠 {1}개입니다. 채널당 하루 최대 {2}개 게시. 이전 날짜의 KPI는 변하지 않습니다.'],
+  ['Fase Shorts: publish maksimal {0} Shorts per hari di channel ini', 'Shorts phase: publish at most {0} Shorts per day on this channel', '쇼츠 단계: 이 채널에는 하루 최대 {0}개까지만 게시'],
+  ['Kamu masuk kerja sebagai hari pengganti pada {0}.', 'You work a replacement day on {0}.', '{0}에 대체 근무가 있습니다.'],
+  ['ganti izin {0}', 'replaces day off on {0}', '{0} 휴무 대체'],
+  ['berlaku seperti hari kerja biasa: presensi paling lambat {0} & isi laporan.', 'counts as a normal workday: check in by {0} & fill in your report.', '일반 근무일과 동일: {0}까지 출근 체크하고 보고를 작성하세요.'],
+  ['Tanggal ganti hari harus hari libur (bukan hari kerja biasa): {0}', 'Replacement dates must be days off (not regular workdays): {0}', '대체 근무일은 휴일이어야 합니다 (일반 근무일 불가): {0}']
+]);
+
 I18N.start();

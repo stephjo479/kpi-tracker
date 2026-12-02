@@ -228,7 +228,7 @@
   /** Target output hari ini = jumlah target anggota mode jumlah (atau target satu orang bila name diisi). */
   function channelTargetToday(c, name) {
     var t = today(), k = KPI.normalizeConfig(cfg());
-    if (!c || !KPI.isWorkday(t, k)) return 0;
+    if (!c || !(name ? isWorkFor(name, t) : KPI.isWorkday(t, k))) return 0;
     return countMembers(c).filter(function (m) { return !name || m.name === name; })
       .reduce(function (s, m) { return s + KPI.dailyTarget(m.target, t, k); }, 0);
   }
@@ -687,7 +687,7 @@
     var todayK = kpiRange(t, t).list.filter(function (e) { return e.name === u.name; })[0];
     var monthK = kpiPeriod('month').list.filter(function (e) { return e.name === u.name; })[0];
     var reportedToday = D().reports.some(function (r) { return r.employee === u.name && r.date === t; });
-    var workday = KPI.isWorkday(t, kcfg);
+    var workday = isWorkFor(u.name, t);
     var score = monthK ? monthK.score : null;
     var yt = ytTotals(mine);
     var uploadsToday = mine.reduce(function (s, c) { return s + uploadsIn(c, t, t); }, 0);
@@ -721,14 +721,14 @@
       }
       return '<a class="list-item clickable" href="#/channel/' + encodeURIComponent(c.key) + '" style="color:inherit;text-decoration:none">' + avatar(c) +
         '<div class="col grow"><div class="row"><span class="bold ellipsis">' + esc(chTitle(c)) + '</span>' + divBadge(c.division) + (mm && mm.label ? '<span class="badge st-none">' + esc(mm.label) + '</span>' : '') + '</div>' +
-        line + '</div>' +
+        line + milestoneLine(c) + '</div>' +
         '<div class="col right nowrap"><div class="bold num">' + (y && y.status === 'OK' ? fmtC(y.views) : '—') + '</div><div class="xs num ' + (y && y.dViews > 0 ? 'up' : 'muted') + '">' + (y && y.dViews != null ? signed(y.dViews, true) : 'views') + '</div></div></a>';
     }).join('') : '<div class="empty">' + icon('yt') + '<div>Kamu belum terdaftar di channel manapun.</div></div>';
 
     var tv = topVideos(mine, 5);
     var myReports = D().reports.filter(function (r) { return r.employee === u.name; }).sort(sortReports).slice(0, 5);
 
-    return presenceCard() + reportReminder(todayK) + hero + consistencyCard(u.name, monthK) + myTasksCard() + tiles +
+    return swapBanner() + presenceCard() + reportReminder(todayK) + hero + consistencyCard(u.name, monthK) + myTasksCard() + tiles +
       '<div class="grid grid-main mt"><div class="card"><div class="card-head"><h2>Channel saya hari ini</h2><div class="row">' + chgButton('ghost sm', 'Perbarui daftar') + '<a class="small" href="#/channels">Lihat semua</a></div></div>' + myChReqNotice() + '<div class="list">' + chList + '</div></div>' +
       '<div class="card"><div class="card-head"><h2>Video naik (24 jam)</h2></div><div class="list">' + (tv.length ? tv.map(function (x) { return videoRow(x, true); }).join('') : emptyYT()) + '</div></div></div>' +
       '<div class="card mt"><div class="card-head"><h2>Laporan terakhir</h2><a class="small" href="#/report">Buka laporan</a></div>' + reportList(myReports, false) + '</div>' +
@@ -848,7 +848,7 @@
     }).join('') || '<div class="empty">Belum ada data gaji.</div>';
 
     var tv = topVideos(d.channels, 6);
-    return reminderBanner() + chReqBanner() + presenceCard() + hero + tiles + attTodayCard() +
+    return reminderBanner() + chReqBanner() + swapBanner() + presenceCard() + hero + tiles + attTodayCard() +
       '<div class="grid grid-main mt"><div class="card"><div class="card-head"><h2>Belum lapor hari ini</h2><span class="sub">' + notYet.length + ' orang</span></div>' + notYetHtml +
       '<div class="divider"></div><div class="card-head" style="margin-bottom:4px"><h2>KPI per divisi</h2><span class="sub">bulan ini</span></div><div class="list">' + divs + '</div></div>' +
       '<div class="card"><div class="card-head"><h2>Top performer</h2><a class="small" href="#/kpi">Lihat KPI</a></div><div class="list">' + top + '</div></div></div>' +
@@ -1042,7 +1042,7 @@
         '<div class="form-row"><div class="field"><label>Tanggal</label><input class="input" type="date" data-f="date" value="' + esc(f.date) + '" max="' + today() + '"' + (admin ? '' : ' min="' + KPI.addDays(today(), -back) + '"') + ' required></div>' +
         '<div class="field"><label>Jenis tugas</label><input class="input" data-f="task" list="task-list" value="' + esc(f.task) + '" placeholder="' + esc(selCh ? selCh.indicator : 'PRODUCTION') + '"><datalist id="task-list">' + TASKS.map(function (x) { return '<option value="' + x + '">'; }).join('') + '</datalist></div></div>' +
         '<div class="field"><label>Channel</label><select class="input" data-f="channel" required>' + chOptions + '</select>' +
-        (selCh && !progHere ? '<div class="hint">Target ' + esc(String(cfg().TARGET_PERIOD || 'DAILY').toLowerCase() === 'daily' ? 'harian' : String(cfg().TARGET_PERIOD).toLowerCase()) + ': <b>' + fmtN(memberTarget(selCh, emp)) + '</b> · sudah dilaporkan tanggal ini: <b>' + fmtN(channelActual(selCh.key, f.date, f.date, emp || null)) + '</b>' + (selCh.minDuration ? ' · <b>durasi minimal ' + fmtN(selCh.minDuration) + ' menit per video</b>' : '') + (selCh.notes ? ' · ' + esc(selCh.notes) : '') + '</div>' : '') + progNote + '</div>' +
+        (selCh && !progHere ? '<div class="hint">Target ' + esc(String(cfg().TARGET_PERIOD || 'DAILY').toLowerCase() === 'daily' ? 'harian' : String(cfg().TARGET_PERIOD).toLowerCase()) + ': <b>' + fmtN(memberTarget(selCh, emp)) + '</b> · sudah dilaporkan tanggal ini: <b>' + fmtN(channelActual(selCh.key, f.date, f.date, emp || null)) + '</b>' + (selCh.minDuration ? ' · <b>durasi minimal ' + fmtN(selCh.minDuration) + ' menit per video</b>' : '') + (isShorts(selCh) ? ' · <b>Fase Shorts: publish maksimal ' + fmtN(shortsMax()) + ' Shorts per hari di channel ini</b>' : '') + (selCh.notes ? ' · ' + esc(selCh.notes) : '') + '</div>' : '') + progNote + '</div>' +
         '<div class="field"><label>Jumlah selesai <span class="muted">(dihitung KPI)</span></label><div class="stepper"><button type="button" data-act="qty" data-v="-1" aria-label="Kurangi">−</button><input type="number" inputmode="decimal" min="0" step="1" data-f="qty" value="' + esc(f.qty) + '" required><button type="button" data-act="qty" data-v="1" aria-label="Tambah">+</button></div></div>' +
         (progHere ? '' : repDetailBox(f)) +
         '<div class="field"><label>Link video / hasil kerja</label><textarea class="input" data-f="links" rows="3" placeholder="Satu link per baris (YouTube / Google Drive)">' + esc(f.links) + '</textarea></div>' +
@@ -1302,7 +1302,7 @@
       statTile('Subscriber', ok ? fmtC(y.subs) : '—', ok ? y.dSubs : null, 'subs') +
       statTile('Jumlah video', ok ? fmtN(y.videos) : '—', null, 'video', 'Upload hari ini: ' + (ok ? uploadsIn(c, t, t) : '—')) +
       workTile(c, t) + '</div>';
-    var work = teamCard(c) + channelProjectsCard(c);
+    var work = milestoneCard(c) + teamCard(c) + channelProjectsCard(c);
 
     if (!ok) {
       return head + tiles + work + '<div class="card mt"><div class="empty">' + icon('yt') + '<div>' + (c.link ? (y && y.status === 'NOT_FOUND' ? 'Channel tidak ditemukan dari link ini. Periksa link di spreadsheet.' : 'Data YouTube belum tersedia. Tunggu sinkron berikutnya.') : esc(c.linkNote || 'Link channel belum diisi di spreadsheet.')) + '</div></div></div>' + channelReports(c);
@@ -1488,6 +1488,36 @@
     var pl = permFor(name, date, 'TERLAMBAT');
     return KPI.arrival(rec, c, { footage: hasFootage(name, date) ? one : {}, lateOk: pl && pl.status === 'APPROVED' ? one : {} }, date);
   }
+  /* ---- 1.14: ganti hari (izin tidak masuk diganti masuk di hari libur) ---- */
+  /** { tanggalPengganti: tanggalIzin } dari izin yang disetujui milik orang itu. */
+  function swapOf(name) {
+    var o = {};
+    permsOf(name).forEach(function (p) { if (p.status === 'APPROVED') KPI.swapDates(p).forEach(function (d) { o[d] = p.from; }); });
+    return o;
+  }
+  function isSwapDay(name, date) { return !!swapOf(name)[date] && !KPI.isWorkday(date, attCfg()); }
+  function isWorkFor(name, date, c) { return KPI.isWorkday(date, c || attCfg()) || !!swapOf(name)[date]; }
+  function swapBadge(name, date) { return isSwapDay(name, date) ? '<span class="badge st-footage">' + icon('refresh') + 'Hari pengganti</span>' : ''; }
+  function nextOffDay(from) { var c = attCfg(), d = KPI.addDays(from, 1); for (var i = 0; i < 14 && KPI.isWorkday(d, c); i++) d = KPI.addDays(d, 1); return d; }
+  /** Banner + notifikasi: hari ini / besok / minggu ini saya masuk sebagai hari pengganti. */
+  function swapBanner() {
+    if (!S.user || !iMustAttend()) return '';
+    var me = S.user.name, t = today(), sw = swapOf(me), c = attCfg();
+    var days = Object.keys(sw).filter(function (d) { return d >= t && d <= KPI.addDays(t, 7) && !KPI.isWorkday(d, c); }).sort();
+    if (!days.length) return '';
+    var d = days[0], tmr = KPI.addDays(t, 1), rec = attOf(me, d);
+    if (d === t && rec && rec.in) return '';
+    var dayTxt = fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }), izinTxt = fmtDate(sw[d], { weekday: 'short', day: 'numeric', month: 'short' });
+    var msg = d === t ? 'Hari ini kamu masuk kerja (hari pengganti).' : d === tmr ? 'Besok kamu masuk kerja (hari pengganti).' : 'Kamu masuk kerja sebagai hari pengganti pada ' + dayTxt + '.';
+    var sub = (d === t || d === tmr ? dayTxt + ' · ' : '') + 'ganti izin ' + izinTxt + ' · berlaku seperti hari kerja biasa: presensi paling lambat ' + hm(c.workStart) + ' & isi laporan.';
+    if (d === t || d === tmr) {
+      try {
+        var key = 'notified_swap_' + me + '_' + d + '_' + t;
+        if (notifSupported() && Notification.permission === 'granted' && !Store.get(key)) { Store.set(key, '1'); showDeviceNotification('🔁 ' + msg, sub, 'swap-' + d, './index.html#/home'); }
+      } catch (e) { }
+    }
+    return '<div class="remind-banner"' + (d === t || d === tmr ? '' : ' style="background:var(--surface-2);color:var(--text-2)"') + '>' + icon('refresh') + '<div class="grow"><b>' + esc(msg) + '</b><div class="small">' + esc(sub) + '</div></div></div>';
+  }
   function upsertAtt(rec) {
     var list = D().attendance = D().attendance || [];
     for (var i = 0; i < list.length; i++) if (list[i].name === rec.name && list[i].date === rec.date) { list[i] = rec; return; }
@@ -1498,7 +1528,7 @@
   function dateRangeTxt(p) { return p.to && p.to !== p.from ? fmtDate(p.from) + ' – ' + fmtDate(p.to, { day: 'numeric', month: 'short', year: 'numeric' }) : fmtDate(p.from, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); }
 
   function dayStatus(name, date) {
-    var c = attCfg(), rec = attOf(name, date), ex = excuseFor(name, date), work = KPI.isWorkday(date, c);
+    var c = attCfg(), rec = attOf(name, date), ex = excuseFor(name, date), work = isWorkFor(name, date, c);
     if (c.goLive && date < c.goLive && today() >= c.goLive) return { code: 'NA', label: 'Uji coba (tidak dihitung)', cls: 'st-none' };
     if (ex && work) return { code: ex.type, label: PERM[ex.type].label, cls: 'st-none' };
     if (rec && rec.in) {
@@ -1519,7 +1549,7 @@
   /** Kartu presensi di Beranda & halaman Absensi. */
   function presenceCard() {
     if (!attEnabled() || !iMustAttend()) return '';
-    var c = attCfg(), t = today(), me = S.user.name, rec = attOf(me, t), work = KPI.isWorkday(t, c), nm = nowMin();
+    var c = attCfg(), t = today(), me = S.user.name, rec = attOf(me, t), work = isWorkFor(me, t, c), nm = nowMin();
     var ex = excuseFor(me, t), state, btn = '';
     if (rec && rec.in && rec.out) {
       state = '<div class="bold">Presensi hari ini selesai ' + icon('check').replace('<svg ', '<svg width="16" height="16" style="vertical-align:-3px;color:var(--good)" ') + (rec.completion !== '' && rec.completion != null ? ' <span class="badge st-good">Penyelesaian ' + rec.completion + '%</span>' : '') + '</div>' +
@@ -1663,7 +1693,7 @@
   }
   function checkInFlow() {
     S.ci = { todo: [], photo: null, facing: S.ciFacing || 'user', stream: null, geo: null, geoState: 'idle', geoErr: 0 };
-    var c = attCfg(), nm = nowMin(), work = KPI.isWorkday(today(), c);
+    var c = attCfg(), nm = nowMin(), work = isWorkFor(S.user.name, today(), c);
     var fo = work && hasFootage(S.user.name, today());
     var lateNow = work && nm > (fo ? c.footageMax : c.workStart + c.lateGrace);
     openModal({
@@ -1772,7 +1802,7 @@
     if (S.coSave) S.coSave();
   }
   function checkOutFlow() {
-    var c = attCfg(), t = today(), work = KPI.isWorkday(t, c), nm = nowMin(), me = S.user.name;
+    var c = attCfg(), t = today(), work = isWorkFor(S.user.name, t, c), nm = nowMin(), me = S.user.name;
     var rec = attOf(me, t);
     if (!rec) return toast('Kamu belum presensi masuk hari ini.', 'error');
     if (rec.out) return toast('Kamu sudah presensi pulang jam ' + t5(rec.out) + '.');
@@ -1991,7 +2021,7 @@
       if (rec && rec.otMin) notes.push('Lembur ' + durTxt(rec.otMin) + ': ' + rec.otFor + ' (perintah ' + rec.otBy + ')');
       if (rec && rec.early) notes.push('Pulang awal: ' + rec.early);
       if (rec && rec.notes && rec.updatedBy && rec.updatedBy !== me) notes.push(rec.notes);
-      return '<tr><td class="nowrap">' + esc(fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' })) + '</td><td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + geoBadge(rec) + '</div></td>' +
+      return '<tr><td class="nowrap">' + esc(fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' })) + '</td><td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + swapBadge(me, d) + geoBadge(rec) + '</div></td>' +
         '<td class="num">' + (rec ? t5(rec.in) : '—') + '</td><td class="num">' + (rec && rec.out ? t5(rec.out) : '—') + '</td>' +
         '<td class="num">' + (rec && rec.completion !== '' && rec.completion != null ? rec.completion + '%' : '—') + '</td><td class="small text-2">' + esc(notes.join(' · ')) + '</td>' +
         '<td class="right">' + (rec ? '<button class="btn ghost sm" data-act="att-detail" data-name="' + esc(me) + '" data-date="' + d + '">Detail</button>' : '') + '</td></tr>';
@@ -2031,6 +2061,10 @@
           : f.type === 'PULANG_AWAL' ? '<div class="field"><label>Rencana jam pulang</label><input class="input" type="time" data-pf="time" value="' + esc(f.time) + '"></div>'
             : foot ? '<div class="field"><label>Batas tiba di kantor</label><input class="input" value="' + fmax + ' ' + tzLabel() + '" disabled></div>' : '') + '</div>' +
       '<div class="field"><label>' + (foot ? 'Footage apa & untuk pekerjaan / channel apa' : 'Alasan / keterangan') + '</label><textarea class="input" data-pf="reason" rows="3" required placeholder="' + (foot ? 'Misal: footage suasana pasar pagi untuk video OLTI episode 12' : f.type === 'SAKIT' ? 'Misal: demam, sudah ke dokter' : f.type === 'TERLAMBAT' ? 'Misal: ban bocor, antar keluarga ke RS' : f.type === 'DINAS_LUAR' ? 'Misal: syuting di lokasi client, kerja dari rumah' : 'Tulis alasannya') + '">' + esc(f.reason) + '</textarea></div>' +
+      (f.type === 'TIDAK_MASUK' ? '<div class="field"><label>Ganti hari <span class="muted">(opsional)</span></label>' +
+        (f.swap || []).map(function (d, i) { return '<div class="row" style="margin-bottom:8px"><input class="input" type="date" data-swap="' + i + '" value="' + esc(d) + '" aria-label="Tanggal ganti hari"><button type="button" class="btn ghost sm icon" data-act="pf-swap-del" data-i="' + i + '" aria-label="Hapus tanggal">' + icon('x') + '</button></div>'; }).join('') +
+        '<div><button type="button" class="btn ghost sm" data-act="pf-swap-add">' + icon('plus') + 'Tambah tanggal ganti hari</button></div>' +
+        '<div class="hint">Isi kalau hari izin ini kamu ganti dengan masuk di hari libur (mis. Sabtu). Di tanggal itu berlaku seperti hari kerja biasa: wajib presensi & lapor, target dihitung, terlambat kena denda. Kamu diingatkan sehari sebelumnya.</div></div>' : '') +
       (f.type === 'SAKIT' ? '<div class="field"><label>Foto surat dokter / surat keterangan sakit <span class="muted">(opsional)</span></label>' +
         (f.attachment ? '<div class="attach-preview"><img src="' + f.attachment.preview + '" alt="Pratinjau surat dokter"><button type="button" class="btn ghost sm" data-act="pf-remove-file">' + icon('trash') + 'Hapus foto</button></div>'
           : '<label class="upload-box"><input type="file" id="pf-file" accept="image/*"><span>' + icon('download') + '<b>Pilih / foto surat dokter</b><span class="xs muted">JPG/PNG · otomatis dikecilkan</span></span></label>') + '</div>' : '') +
@@ -2062,6 +2096,7 @@
     return '<div class="list-item" style="align-items:flex-start">' + (forReview ? personAvatar(p.name, 'sm') : '<div class="stat-icon">' + icon(p.type === 'SAKIT' ? 'alert' : p.type === 'TERLAMBAT' ? 'clock' : foot ? 'video' : 'calendar') + '</div>') +
       '<div class="col grow"><div class="row wrap" style="gap:6px">' + (forReview ? '<span class="bold">' + esc(cap(p.name)) + '</span>' : '') + '<span class="bold">' + esc((PERM[p.type] || { label: p.type }).label) + '</span>' + permBadge(p.status) + '</div>' +
       '<div class="small text-2">' + esc(dateRangeTxt(p)) + (p.time ? (foot ? ' · batas tiba ' : ' · jam ') + esc(p.time) : '') + '</div>' +
+      (KPI.swapDates(p).length ? '<div class="small">' + icon('refresh').replace('<svg ', '<svg width="13" height="13" style="vertical-align:-2px" ') + ' <span>Ganti hari:</span> <b>' + KPI.swapDates(p).map(function (d) { return esc(fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' })); }).join(', ') + '</b></div>' : '') +
       (foot && (written || (arr && arr.in)) ? '<div class="xs muted">' + esc(written) + (arr && arr.in ? (written ? ' · ' : '') + 'tiba ' + esc(t5(arr.in)) : '') + '</div>' : '') +
       (p.reason ? '<div class="small" translate="no">' + esc(p.reason) + '</div>' : '') +
       (p.reviewedBy === 'OTOMATIS' ? '<div class="xs muted">Tercatat otomatis (tanpa persetujuan manager)</div>' : p.reviewedBy ? '<div class="xs muted">' + (p.status === 'APPROVED' ? 'Disetujui' : 'Ditolak') + ' oleh ' + esc(cap(p.reviewedBy)) + (p.reviewNote ? ': "' + esc(p.reviewNote) + '"' : '') + '</div>' : '') +
@@ -2086,7 +2121,7 @@
       var fp = footageFor(e.name, d);
       if (fp && fp.status === 'APPROVED') info.unshift('Cari footage' + (fp.reason ? ': ' + fp.reason : '') + (!rec && d === today() ? ' (belum tiba, batas ' + hm(c.footageMax) + ')' : ''));
       return '<tr><td><div class="row">' + personAvatar(e.name, 'sm') + '<div class="col"><span class="bold">' + esc(cap(e.name)) + '</span>' + (KPI.isLeader(e) ? posBadge(e) : '') + '</div></div></td>' +
-        '<td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + geoBadge(rec) + '</div></td><td class="num">' + (rec ? t5(rec.in) : '—') + '</td><td class="num">' + (rec && rec.out ? t5(rec.out) : '—') + '</td>' +
+        '<td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + swapBadge(e.name, d) + geoBadge(rec) + '</div></td><td class="num">' + (rec ? t5(rec.in) : '—') + '</td><td class="num">' + (rec && rec.out ? t5(rec.out) : '—') + '</td>' +
         '<td class="num">' + (rec && rec.todoCount ? rec.todoCount : '—') + '</td><td class="num">' + (rec && rec.completion !== '' && rec.completion != null ? rec.completion + '%' : '—') + '</td>' +
         '<td class="small text-2">' + esc(info.join(' · ')) + '</td><td class="right nowrap">' +
         (rec ? '<button class="btn ghost sm" data-act="att-detail" data-name="' + esc(e.name) + '" data-date="' + d + '">' + ((isAdmin() || isViewer()) && rec.hasPhoto ? icon('eye') + 'Foto & laporan' : 'Detail') + '</button> ' : '') +
@@ -2412,7 +2447,7 @@
     var rows = d.channels.map(function (c) {
       var y = ytOf(c), mem = membersOf(c);
       return '<tr><td><div class="row">' + avatar(c, 'sm') + '<div class="col"><span class="bold ellipsis" style="max-width:240px">' + esc(chTitle(c)) + '</span><span class="xs muted ellipsis" style="max-width:240px">' + esc(c.name) + '</span></div></div></td>' +
-        '<td>' + divBadge(c.division) + '</td><td>' + (mem.length ? mem.map(function (m) { return '<div class="nowrap small"><b>' + esc(cap(m.name)) + '</b>' + (m.label ? ' <span class="xs muted">· ' + esc(m.label) + '</span>' : '') + '</div>'; }).join('') : '—') + '</td>' +
+        '<td>' + divBadge(c.division) + (isShorts(c) ? ' ' + phaseBadge(c) : '') + '</td><td>' + (mem.length ? mem.map(function (m) { return '<div class="nowrap small"><b>' + esc(cap(m.name)) + '</b>' + (m.label ? ' <span class="xs muted">· ' + esc(m.label) + '</span>' : '') + '</div>'; }).join('') : '—') + '</td>' +
         '<td class="nowrap">' + (mem.length ? mem.map(function (m) { return '<div class="small">' + (m.mode === 'PROGRESS' ? '<span class="badge pos-MANAGER">Progres proyek</span>' : '<span class="num">' + fmtN(m.target) + '</span> <span class="xs muted">/' + periodWord() + '</span>'); }).join('</div>') + '</div>' : '<span class="num">' + fmtN(c.target) + '</span> <span class="xs muted">/' + periodWord() + '</span>') +
         (hasOutcomeTarget(c) ? '<div class="xs muted">🎯 ' + (c.targetViews ? fmtC(c.targetViews) + ' views' : '') + (c.targetViews && c.targetSubs ? ' · ' : '') + (c.targetSubs ? fmtN(c.targetSubs) + ' subs' : '') + ' / bln</div>' : '') + '</td>' +
         '<td>' + (y && y.status === 'OK' ? '<span class="badge st-good">' + icon('check') + 'Terpantau</span>' : c.link ? '<span class="badge st-warning">' + icon('alert') + (y && y.status === 'NOT_FOUND' ? 'Tidak ditemukan' : 'Menunggu sinkron') + '</span>'
@@ -2537,6 +2572,73 @@
     return '<div class="card mb" id="chreq-card"><div class="card-head"><h2 class="row">' + icon('yt') + 'Usulan perubahan channel</h2><span class="sub">' + pend.length + ' usulan dari ' + order.length + ' orang</span></div>' +
       '<p class="small text-2 mb">Yang dicentang akan diterapkan: channel baru dibuat (nama dari YouTube) dan langsung masuk target orang itu mulai hari ini; channel yang dilepas tetap dihitung sampai kemarin dan barisnya tidak dihapus.</p>' + groups +
       (order.length > 1 ? ed('<div class="row mt" style="justify-content:flex-end"><button class="btn" data-act="chreq-apply" data-all="1">' + icon('check') + 'Setujui semua yang dicentang</button></div>') : '') + '</div>';
+  }
+
+  /* ---- 1.14: milestone channel (jam tayang → fase Shorts → subscriber) ---- */
+  function cfgNum(k, def) { var n = Number(String(cfg()[k] == null ? '' : cfg()[k]).replace(',', '.')); return isFinite(n) && n > 0 ? n : def; }
+  function goalWH() { return cfgNum('WATCH_HOURS_GOAL', 4000); }
+  function goalSubs() { return cfgNum('SUBS_GOAL', 1000); }
+  function shortsPerChannel() { return cfgNum('SHORTS_PER_CHANNEL', 4); }
+  function shortsMax() { return cfgNum('SHORTS_PUBLISH_MAX', 3); }
+  function isShorts(c) { return !!c && c.phase === 'SHORTS'; }
+  function phaseBadge(c) { return isShorts(c) ? '<span class="badge st-footage">Fase Shorts</span>' : '<span class="badge st-none">Fase long-form</span>'; }
+  function canMilestone(c) { return isAdmin() || (!!S.user && !isViewer() && c.employees.indexOf(S.user.name) >= 0); }
+  function subsOf(c) { var y = ytOf(c); return y && y.status === 'OK' ? Number(y.subs) || 0 : null; }
+  function milestoneLine(c) {
+    if (!c.link) return '';
+    var s = subsOf(c);
+    return '<div class="xs muted">' + (isShorts(c) ? 'Fase Shorts' : 'Fase long-form') + ' · ' + fmtN(Math.round(Number(c.watchHours) || 0)) + '/' + fmtN(goalWH()) + ' jam' + (s != null ? ' · ' + fmtN(s) + '/' + fmtN(goalSubs()) + ' subs' : '') + '</div>';
+  }
+  function milestoneCard(c) {
+    if (!c.link && !isShorts(c) && !(Number(c.watchHours) > 0)) return '';
+    var wh = Number(c.watchHours) || 0, gw = goalWH(), gs = goalSubs(), s = subsOf(c);
+    var doneW = wh >= gw, doneS = s != null && s >= gs;
+    function row(label, val, goal, unit, done, na) {
+      return '<div><div class="row between small"><span class="bold">' + label + '</span><span class="num">' + (na ? '—' : '<b>' + fmtN(Math.round(val)) + '</b> / ' + fmtN(goal) + ' ' + unit) + (done ? ' <span class="badge st-good">' + icon('check') + 'Tercapai</span>' : '') + '</span></div>' +
+        '<div style="margin-top:6px"><div class="bar ' + (done ? 'good' : '') + '"><span style="width:' + (na ? 0 : Math.max(0, Math.min(100, val / goal * 100))) + '%"></span></div></div></div>';
+    }
+    return '<div class="card mt"><div class="card-head"><h2 class="row">' + icon('trend') + 'Milestone monetisasi</h2><div class="row wrap" style="gap:6px">' + phaseBadge(c) + (doneW && doneS ? '<span class="badge st-good">Siap monetisasi 🎉</span>' : '') + '</div></div>' +
+      '<div class="grid grid-2">' + row('Jam tayang', wh, gw, 'jam', doneW) + row('Subscriber', s || 0, gs, 'subs', doneS, s == null) + '</div>' +
+      '<p class="small text-2 mt">' + (isShorts(c)
+        ? 'Fase sekarang: Shorts untuk mengejar ' + fmtN(gs) + ' subscriber' + (c.phaseDate ? ' (sejak ' + esc(fmtDate(c.phaseDate)) + ')' : '') + '. Pemegang channel membuat minimal ' + fmtN(shortsPerChannel()) + ' Shorts per hari untuk channel ini, publish maksimal ' + fmtN(shortsMax()) + ' Shorts per hari.'
+        : 'Fase sekarang: long-form untuk mengejar ' + fmtN(gw) + ' jam tayang. Setelah tercapai, pemegang channel memindahkannya ke fase Shorts untuk mengejar ' + fmtN(gs) + ' subscriber.') + '</p>' +
+      '<p class="xs muted mt-sm">Jam tayang diisi pemegang channel dari YouTube Studio (YouTube tidak membagikannya secara publik). Subscriber diperbarui otomatis.</p>' +
+      (canMilestone(c) ? '<div class="row wrap mt"><button class="btn' + (doneW && !isShorts(c) ? '' : ' ghost') + '" data-act="ms-open" data-key="' + esc(c.key) + '">' + icon('edit') + (doneW && !isShorts(c) ? 'Pindah ke fase Shorts' : 'Update jam tayang') + '</button></div>' : '') + '</div>';
+  }
+  function milestoneModal(key) {
+    var c = channelByKey(key);
+    if (!c) return;
+    var gw = goalWH(), who = c.employees.indexOf(S.user.name) >= 0 ? S.user.name : (c.employees[0] || '');
+    var nShorts = D().channels.filter(function (x) { return isShorts(x) && x.key !== c.key && x.employees.indexOf(who) >= 0; }).length + 1;
+    var per = shortsPerChannel();
+    openModal({
+      title: 'Milestone · ' + esc(chTitle(c)),
+      body: '<div class="field"><label>Jam tayang sekarang</label><input class="input" id="ms-wh" type="number" min="0" step="1" inputmode="numeric" value="' + esc(c.watchHours ? Math.round(c.watchHours) : '') + '" placeholder="Misal: 2350">' +
+        '<div class="hint">Lihat di YouTube Studio → Analytics → Jam tayang (365 hari terakhir). Target: ' + fmtN(gw) + ' jam.</div></div>' +
+        (isShorts(c)
+          ? '<div class="notice small">Channel ini sudah di fase Shorts' + (c.phaseDate ? ' sejak ' + esc(fmtDate(c.phaseDate)) : '') + '.' + (isAdmin() ? '' : ' Untuk kembali ke fase long-form, hubungi manager.') + '</div>' +
+            (isAdmin() ? '<label class="row mt" style="gap:8px"><input type="checkbox" id="ms-long" style="width:18px;height:18px"><span class="small">Kembalikan ke fase long-form (target long-form sebelumnya dipulihkan)</span></label>' : '')
+          : '<label class="row" style="gap:8px"><input type="checkbox" id="ms-shorts" style="width:18px;height:18px"><span class="bold">Pindah ke fase Shorts sekarang</span></label>' +
+            '<div class="notice small mt-sm" id="ms-info">' + (who ? 'Langsung berlaku mulai hari ini: pekerjaan ' + esc(cap(who)) + ' di channel ini menjadi Shorts dengan target ' + fmtN(per) + ' Shorts per hari untuk channel ini' + (nShorts > 1 ? '. Total ' + nShorts + ' channel fase Shorts = ' + fmtN(per * nShorts) + ' Shorts per hari. ' : '. ') : '') +
+            'Publish maksimal ' + fmtN(shortsMax()) + ' Shorts per channel per hari. KPI hari-hari sebelumnya tidak berubah.</div>'),
+      foot: '<button class="btn ghost" data-act="modal-close">Batal</button><button class="btn" data-act="ms-save" data-key="' + esc(c.key) + '">' + icon('check') + 'Simpan</button>',
+      mount: function (m) {
+        var wh = $('#ms-wh', m), cb = $('#ms-shorts', m);
+        if (!cb) return;
+        function upd() { var okv = isAdmin() || Number(wh.value) >= gw; cb.disabled = !okv; if (!okv) cb.checked = false; cb.parentNode.style.opacity = okv ? 1 : .5; cb.parentNode.title = okv ? '' : I18N.tr('Bisa dipilih setelah jam tayang mencapai target.'); }
+        wh.addEventListener('input', upd); upd();
+        if (Number(wh.value) >= gw) cb.checked = true;
+      }
+    });
+  }
+  function milestoneConfigCard() {
+    var raw = (D().admin && D().admin.configRaw) || {};
+    if (raw.WATCH_HOURS_GOAL == null) return '';
+    var fld = function (k, label, def, hint) { return '<div class="field"><label>' + label + '</label><input class="input" type="number" min="1" name="' + k + '" value="' + esc(raw[k] || def) + '">' + (hint ? '<div class="hint">' + hint + '</div>' : '') + '</div>'; };
+    return '<div class="card" style="grid-column:1/-1"><h2 class="mb row">' + icon('trend') + 'Milestone channel & fase Shorts</h2><div class="grid grid-4" style="gap:0 16px">' +
+      fld('WATCH_HOURS_GOAL', 'Target jam tayang', 4000, 'Fase long-form selesai di angka ini.') + fld('SUBS_GOAL', 'Target subscriber', 1000, 'Dikejar pada fase Shorts.') +
+      fld('SHORTS_PER_CHANNEL', 'Shorts per channel per hari', 4, 'Minimal dibuat untuk tiap channel fase Shorts (2 channel = 8). Berlaku pada perpindahan fase berikutnya.') + fld('SHORTS_PUBLISH_MAX', 'Maks. publish per channel per hari', 3, 'Ditampilkan sebagai aturan di form laporan.') + '</div>' +
+      '<div class="field" style="max-width:260px"><label>Jam pengingat ganti hari (H-1, 0–23)</label><input class="input" type="number" min="0" max="23" name="SWAP_REMINDER_HOUR" value="' + esc(raw.SWAP_REMINDER_HOUR || 9) + '"></div></div>';
   }
 
   function channelModal(key) {
@@ -3307,7 +3409,7 @@
           '<div class="field"><label>… atau &gt; … × rata-rata</label><input class="input" type="number" min="1.2" max="10" step="0.1" name="ALERT_HIGH_RATIO" value="' + esc(c3.ALERT_HIGH_RATIO || 2) + '"></div></div></div>' +
           '<div class="card danger-zone" style="grid-column:1/-1"><h2 class="mb row">' + icon('trash') + 'Hapus data uji coba</h2><p class="small text-2 mb">Menghapus laporan, absensi (beserta foto), izin, progres, dan pantauan <b>sebelum</b> tanggal di bawah. Data karyawan, channel, gaji, proyek, dan views tidak disentuh. Tidak bisa dibatalkan.</p>' +
           '<div class="row wrap"><input class="input" style="width:auto" type="date" id="purge-before" value="' + esc(c3.GO_LIVE_DATE || '') + '"><input class="input" style="width:180px" id="purge-confirm" placeholder="Ketik HAPUS"><button type="button" class="btn danger" data-act="purge-trial">' + icon('trash') + 'Hapus data uji coba</button></div></div>';
-      })() + geoConfigCard() + remindConfigCard() + weeklyConfigCard() + backupConfigCard() +
+      })() + geoConfigCard() + milestoneConfigCard() + remindConfigCard() + weeklyConfigCard() + backupConfigCard() +
       '<div style="grid-column:1/-1" class="row"><button type="button" class="btn" data-act="save-config">' + icon('check') + 'Simpan pengaturan</button></div></form>';
   }
 
@@ -3416,6 +3518,23 @@
     'vid-sort': function (el) { S.vid.sort = el.dataset.v; render(); },
     'vid-kind': function (el) { S.vid.kind = el.dataset.v; render(); },
     'reload-yt': function () { toast('Memuat data YouTube…'); loadYT(); },
+    'ms-open': function (el) {
+      if (!backendOk('1.14.0', 'Server (Apps Script) belum versi 1.14.0. Deploy backend terbaru dulu.')) return;
+      milestoneModal(el.dataset.key);
+    },
+    'ms-save': function (el) {
+      var whEl = $('#ms-wh'), toShorts = !!($('#ms-shorts') && $('#ms-shorts').checked), toLong = !!($('#ms-long') && $('#ms-long').checked);
+      var wh = whEl ? String(whEl.value).trim() : '';
+      if (wh === '' && !toShorts && !toLong) return toast('Isi jam tayang terbaru.', 'error');
+      el.disabled = true; el.innerHTML = '<span class="spinner"></span> Menyimpan…';
+      API.call('setChannelMilestone', { key: el.dataset.key, watchHours: wh, toShorts: toShorts, toLongform: toLong }).then(function (r) {
+        var c = channelByKey(el.dataset.key);
+        if (c) { c.watchHours = r.watchHours; c.phase = r.phase || ''; }
+        closeModal();
+        toast(toShorts ? 'Channel pindah ke fase Shorts ✓ Target baru berlaku mulai hari ini' : toLong ? 'Channel kembali ke fase long-form ✓' : 'Jam tayang diperbarui ✓');
+        render(); loadData(true);
+      }).catch(function (e) { el.disabled = false; el.innerHTML = icon('check') + 'Simpan'; handleErr(e); });
+    },
     'chg-open': function (el) {
       if (!backendOk('1.13.0', 'Server (Apps Script) belum versi 1.13.0. Deploy backend terbaru dulu.')) return;
       S.chg = null; channelChangeModal(el.dataset.admin ? S.user.name : '');
@@ -3487,6 +3606,8 @@
     'att-tab': function (el, ev) { if (ev) ev.preventDefault(); S.attTab = el.dataset.v; if (route().name !== 'attendance') go('attendance'); else render(); },
     'pf-type': function (el) { S.pf.type = el.dataset.v; if (S.pf.type !== 'SAKIT') S.pf.attachment = null; render(); },
     'pf-remove-file': function () { S.pf.attachment = null; render(); },
+    'pf-swap-add': function () { var f = S.pf; if (!f) return; f.swap = f.swap || []; if (f.swap.length >= 10) return; f.swap.push(nextOffDay(f.swap.length ? f.swap[f.swap.length - 1] : (f.to || f.from))); S.dirty = true; render(); },
+    'pf-swap-del': function (el) { if (S.pf && S.pf.swap) { S.pf.swap.splice(+el.dataset.i, 1); render(); } },
     'att-mode': function (el) { S.attMode = el.dataset.v; S.attMonth = ''; render(); },
     'recap-mode': function (el) { S.recapMode = el.dataset.v; S.recapMonth = ''; render(); },
     'pf-footage': function () {
@@ -3639,6 +3760,10 @@
       }
       if (f.WEIGHT_OUTCOME !== undefined) conf.WEIGHT_OUTCOME = f.WEIGHT_OUTCOME;
       if (f.WEIGHT_CONSISTENCY !== undefined) conf.WEIGHT_CONSISTENCY = f.WEIGHT_CONSISTENCY;
+      if (f.WATCH_HOURS_GOAL !== undefined) {
+        if (!(+f.WATCH_HOURS_GOAL > 0 && +f.SUBS_GOAL > 0 && +f.SHORTS_PER_CHANNEL > 0 && +f.SHORTS_PUBLISH_MAX > 0)) return toast('Isi angka milestone & target Shorts (lebih dari 0).', 'error');
+        conf.WATCH_HOURS_GOAL = f.WATCH_HOURS_GOAL; conf.SUBS_GOAL = f.SUBS_GOAL; conf.SHORTS_PER_CHANNEL = f.SHORTS_PER_CHANNEL; conf.SHORTS_PUBLISH_MAX = f.SHORTS_PUBLISH_MAX; conf.SWAP_REMINDER_HOUR = f.SWAP_REMINDER_HOUR;
+      }
       if (f.REPORT_REMINDER_HOUR !== undefined) {
         var dg = String(f.DAILY_DIGEST_TO || '').split(/[,;\s]+/).filter(Boolean);
         var badDg = dg.filter(function (x) { return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x); });
@@ -4218,6 +4343,7 @@
         if (el.dataset.f === 'employee') { S.form.channel = ''; render(); }
         if (el.dataset.f === 'channel' || el.dataset.f === 'date' || el.dataset.f === 'edit') render();
       }
+      if (el.dataset.swap !== undefined && S.pf && S.pf.swap) { S.pf.swap[+el.dataset.swap] = el.value; S.dirty = true; }
       if (el.dataset.pf && S.pf) {
         S.pf[el.dataset.pf] = el.value; S.dirty = true;
         if (el.dataset.pf === 'from' && S.pf.to < S.pf.from) { S.pf.to = S.pf.from; render(); }
@@ -4265,10 +4391,17 @@
           if (String(pf.reason || '').trim().length < 10) return toast('Tulis footage apa yang dicari dan untuk pekerjaan / channel apa.', 'error');
           if (!backendOk('1.11.0', 'Server (Apps Script) belum versi 1.11.0. Deploy backend terbaru dulu, baru izin cari footage bisa dipakai.')) return;
         }
+        var pfSwap = pf.type === 'TIDAK_MASUK' ? (pf.swap || []).filter(Boolean) : [];
+        if (pfSwap.length) {
+          var badSw = pfSwap.filter(function (d) { return KPI.isWorkday(d, attCfg()); });
+          if (badSw.length) return toast('Tanggal ganti hari harus hari libur (bukan hari kerja biasa): ' + badSw.map(function (d) { return fmtDate(d); }).join(', '), 'error');
+          if (!backendOk('1.14.0', 'Server (Apps Script) belum versi 1.14.0. Deploy backend terbaru dulu, baru ganti hari bisa dipakai.')) return;
+        }
         sb.disabled = true; sb.innerHTML = '<span class="spinner"></span> Mengirim…';
         var multi = pf.type === 'TIDAK_MASUK' || pf.type === 'SAKIT' || pf.type === 'CUTI' || pf.type === 'DINAS_LUAR';
         API.call('submitPermission', { permission: {
           name: pf.name || '', type: pf.type, from: pf.from, to: multi ? (pf.to || pf.from) : pf.from, time: multi ? '' : pf.time, reason: pf.reason,
+          swap: pfSwap,
           attachment: pf.type === 'SAKIT' && pf.attachment ? { mime: pf.attachment.mime, data: pf.attachment.data } : null
         } }).then(function (r) {
           (D().permissions = D().permissions || []).push(r.permission);
