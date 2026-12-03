@@ -422,3 +422,7 @@ html[lang="ko"][data-skin="manga"] h1, html[lang="ko"][data-skin="manga"] h2, ht
 .chreq-item .chreq-chk { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--accent); flex-shrink: 0; }
 .chreq-item .input { padding: 7px 10px; font-size: 14px; }
 [data-skin="manga"][data-mode] .chreq-group { border: 2px solid var(--ink); }
+
+/* 1.16: pemeriksaan laporan */
+.btn.icon.sm[data-act="rev-ok"]:not(:disabled) { color: var(--good-text); }
+.btn.icon.sm[data-act="rev-revise"] { color: var(--warning-text); }

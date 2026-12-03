@@ -18,7 +18,7 @@
     form: null,
     editId: null,
     dirty: false,
-    kpi: { period: 'month', from: '', to: '', division: 'ALL' },
+    kpi: { period: 'auto', from: '', to: '', division: 'ALL' },
     rep: { who: null, range: 'last7' },
     ch: { division: 'ALL', q: '', sort: 'views', mine: false },
     vid: { sort: 'new', kind: 'ALL' },
@@ -211,6 +211,17 @@
     return KPI.compute({ channels: d.channels, reports: d.reports, employees: d.employees, attendance: d.attendance, permissions: d.permissions, projects: d.projects, progressLog: d.progressLog, tasks: d.tasks || [], taskLog: d.taskLog || [], channelStats: d.channelStats || {}, from: from, to: to, today: today(), config: d.config });
   }
   function kpiPeriod(kind) { var r = KPI.periodRange(kind, today()); return kpiRange(r.from, r.to); }
+  /* ---- 1.15: penilaian per periode gajian tiap orang (EVAL_BASIS = PAYDAY) ---- */
+  function payDaysMap() { var m = D().payDays; if (m) return m; var o = {}; if (D().payDay && S.user) o[S.user.name] = D().payDay; return o; }
+  function payBasis() { return String(cfg().EVAL_BASIS || 'MONTH').toUpperCase() !== 'MONTH' && Object.keys(payDaysMap()).length > 0; }
+  /** KPI per periode gajian: offset 0 = berjalan, -1 = lalu; ym = paksa bulan gajian. Tanpa tanggal gajian → bulan kalender. */
+  function kpiPay(offset, ym) {
+    var d = D(), t = today(), r = ym ? { from: ym + '-01', to: KPI.monthEnd(ym + '-01') } : KPI.periodRange(offset ? 'lastmonth' : 'month', t);
+    return KPI.computeGroups({ channels: d.channels, reports: d.reports, employees: d.employees, attendance: d.attendance, permissions: d.permissions, projects: d.projects, progressLog: d.progressLog, tasks: d.tasks || [], taskLog: d.taskLog || [], channelStats: d.channelStats || {}, from: r.from, to: r.to, today: t, config: d.config },
+      KPI.payRanges(payDaysMap(), t, offset || 0, ym));
+  }
+  function kpiEval() { return payBasis() ? kpiPay(0) : kpiPeriod('month'); }
+  function evalWord() { return payBasis() ? 'Periode gajian ini' : 'Bulan ini'; }
   /* ---- 1.8: pembagian tugas di dalam channel (siapa mengerjakan apa) ---- */
   function membersOf(c) { return c ? KPI.channelMembers(c) : []; }
   function memberOf(c, name) { return membersOf(c).filter(function (m) { return m.name === name; })[0] || null; }
@@ -222,7 +233,7 @@
   function channelActual(key, from, to, name) {
     var prog = {};
     progMembers(channelByKey(key)).forEach(function (m) { prog[m.name] = 1; });
-    return D().reports.filter(function (r) { return r.channel === key && r.date >= from && r.date <= to && !prog[r.employee] && (!name || r.employee === name); })
+    return D().reports.filter(function (r) { return r.channel === key && r.date >= from && r.date <= to && !prog[r.employee] && r.review !== 'REVISI' && (!name || r.employee === name); })
       .reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0);
   }
   /** Target output hari ini = jumlah target anggota mode jumlah (atau target satu orang bila name diisi). */
@@ -685,7 +696,7 @@
     var u = S.user, t = today(), kcfg = KPI.normalizeConfig(cfg());
     var mine = myChannels();
     var todayK = kpiRange(t, t).list.filter(function (e) { return e.name === u.name; })[0];
-    var monthK = kpiPeriod('month').list.filter(function (e) { return e.name === u.name; })[0];
+    var monthK = kpiEval().list.filter(function (e) { return e.name === u.name; })[0];
     var reportedToday = D().reports.some(function (r) { return r.employee === u.name && r.date === t; });
     var workday = isWorkFor(u.name, t);
     var score = monthK ? monthK.score : null;
@@ -695,7 +706,7 @@
     var hero = '<div class="hero"><div class="hero-grid"><div class="ring-wrap">' + Charts.ring(score == null ? 0 : score / 100, { size: 132, stroke: 12, color: heroRing().color, track: heroRing().track }) +
       '<div class="ring-label"><div class="v num">' + (score == null ? '—' : score) + '</div><div class="l">Skor KPI</div></div></div>' +
       '<div><div class="sub small">' + esc(fmtDay(t)) + '</div><h1 style="margin:4px 0 2px">' + greet() + ', ' + esc(cap(u.name)) + '</h1>' +
-      '<div class="sub">' + (monthK ? 'Bulan ini: ' + esc(monthK.grade.label) + ' · ' + fmtN(monthK.actual) + unitPct(monthK) + ' dari ' + fmtN(monthK.target) + unitPct(monthK) + ' target' : 'Belum ada channel yang ditugaskan.') + '</div>' +
+      '<div class="sub">' + (monthK ? evalWord() + ': ' + esc(monthK.grade.label) + ' · ' + fmtN(monthK.actual) + unitPct(monthK) + ' dari ' + fmtN(monthK.target) + unitPct(monthK) + ' target' : 'Belum ada channel yang ditugaskan.') + '</div>' +
       '<div class="hero-stats"><div class="hero-stat"><div class="v num">' + (todayK ? fmtN(todayK.actual) + unitPct(todayK) + '/' + fmtN(todayK.target) + unitPct(todayK) : '—') + '</div><div class="l">Output hari ini</div></div>' +
       '<div class="hero-stat"><div class="v num">' + fmtPct(monthK && monthK.discipline) + '</div><div class="l">Disiplin lapor</div></div>' +
       '<div class="hero-stat"><div class="v num">' + mine.length + '</div><div class="l">Channel</div></div></div>' +
@@ -728,7 +739,7 @@
     var tv = topVideos(mine, 5);
     var myReports = D().reports.filter(function (r) { return r.employee === u.name; }).sort(sortReports).slice(0, 5);
 
-    return swapBanner() + presenceCard() + reportReminder(todayK) + hero + consistencyCard(u.name, monthK) + myTasksCard() + tiles +
+    return swapBanner() + revBanner() + presenceCard() + reportReminder(todayK) + hero + consistencyCard(u.name, monthK) + myTasksCard() + tiles +
       '<div class="grid grid-main mt"><div class="card"><div class="card-head"><h2>Channel saya hari ini</h2><div class="row">' + chgButton('ghost sm', 'Perbarui daftar') + '<a class="small" href="#/channels">Lihat semua</a></div></div>' + myChReqNotice() + '<div class="list">' + chList + '</div></div>' +
       '<div class="card"><div class="card-head"><h2>Video naik (24 jam)</h2></div><div class="list">' + (tv.length ? tv.map(function (x) { return videoRow(x, true); }).join('') : emptyYT()) + '</div></div></div>' +
       '<div class="card mt"><div class="card-head"><h2>Laporan terakhir</h2><a class="small" href="#/report">Buka laporan</a></div>' + reportList(myReports, false) + '</div>' +
@@ -751,7 +762,7 @@
     return '<div class="card mt cons-card"><div class="row wrap between" style="gap:14px">' +
       '<div class="row" style="gap:14px"><div class="cons-streak' + (c.streak ? ' on' : '') + '"><div class="v num">' + c.streak + '</div><div class="l">hari</div></div>' +
       '<div class="col"><div class="bold">' + (c.streak ? 'Streak capai target' : 'Belum ada streak') + '</div>' +
-      '<div class="small text-2">' + (m && m.days ? 'Bulan ini: ' + consLine(monthK) + ' (' + fmtPct(monthK.consistency) + ')' : 'Capai target hari ini untuk memulai streak.') + '</div>' +
+      '<div class="small text-2">' + (m && m.days ? evalWord() + ': ' + consLine(monthK) + ' (' + fmtPct(monthK.consistency) + ')' : 'Capai target hari ini untuk memulai streak.') + '</div>' +
       '<div class="xs muted">' + (c.best > c.streak ? 'Rekor 30 hari terakhir: ' + c.best + ' hari berturut-turut. ' : '') + (w > 0 ? 'Konsistensi masuk skor KPI (bobot ' + w + '%).' : '') + '</div></div></div>' +
       '<div class="cons-dots" role="img" aria-label="' + days.length + ' hari bertarget terakhir">' + dots + '</div></div></div>';
   }
@@ -779,13 +790,37 @@
           : '<button class="btn ghost" data-act="notif-report">' + icon('bell') + 'Aktifkan notifikasi</button>') + '</div>';
   }
 
+  /* ---- 1.16: video yang dibuat seseorang (dari link di laporannya, atau semua video channel yang ia pegang sendirian) ---- */
+  function vidId(l) { var m = String(l || '').match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/); return m ? m[1] : ''; }
+  function videosBy(name, from, to) {
+    var byId = {}, chOf = {}, seen = {}, out = [];
+    D().channels.forEach(function (c) { videosOf(c).forEach(function (v) { byId[v.id] = v; chOf[v.id] = c; }); });
+    D().reports.forEach(function (r) {
+      if (r.employee !== name || r.date < from || r.date > to || r.review === 'REVISI') return;
+      String(r.links || '').split(/\s+/).forEach(function (l) { var id = vidId(l); if (id && byId[id] && !seen[id]) { seen[id] = 1; out.push({ v: byId[id], c: chOf[id] }); } });
+    });
+    D().channels.forEach(function (c) {
+      var mem = membersOf(c);
+      if (mem.length !== 1 || mem[0].name !== name) return;
+      videosOf(c).forEach(function (v) { var d = dateInTz(new Date(v.p)); if (d >= from && d <= to && !seen[v.id]) { seen[v.id] = 1; out.push({ v: v, c: c }); } });
+    });
+    out.sort(function (a, b) { return (b.v.v || 0) - (a.v.v || 0); });
+    return { list: out, n: out.length, views: out.reduce(function (s2, x) { return s2 + (Number(x.v.v) || 0); }, 0) };
+  }
+  function videosByHtml(name, from, to) {
+    var vb = videosBy(name, from, to);
+    return '<h3 class="mt mb">Hasil video ' + esc(cap(name)) + '</h3>' + (vb.n
+      ? '<div class="small text-2 mb"><b>' + vb.n + ' video</b> terbit pada periode ini · total <b>' + fmtC(vb.views) + ' views</b>' + (vb.n > 5 ? ' · 5 teratas:' : '') + '</div><div class="list">' + vb.list.slice(0, 5).map(function (x) { return videoRow(x, true); }).join('') + '</div>'
+      : '<div class="muted small">Belum ada video yang bisa dikaitkan dengan orang ini pada periode ini. Video tercatat atas nama pembuatnya bila link YouTube-nya ditempel di laporan, atau bila ia satu-satunya pemegang channel itu.</div>');
+  }
+
   function ytWin() { var h = S.yt && S.yt.windowHours; return h && h < 23 ? h + ' jam' : '24 jam'; }
   function trialBanner() {
     var g = cfg().GO_LIVE_DATE;
     if (!g || !S.data || today() >= g) return '';
     return '<div class="notice mb small">🧪 <b>Masa uji coba</b>: semua fitur sudah bisa dicoba. Penilaian KPI & absensi <b>resmi mulai ' + esc(fmtDate(g, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })) + '</b>. Data sebelum itu tidak dihitung.</div>';
   }
-  function openAlertsCount() { return (D().alerts || []).filter(function (a) { return a.status === 'OPEN' || (a.status === 'ANSWERED' && a.answerType === 'MASALAH'); }).length; }
+  function openAlertsCount() { if (!watchOn()) return 0; return (D().alerts || []).filter(function (a) { return a.status === 'OPEN' || (a.status === 'ANSWERED' && a.answerType === 'MASALAH'); }).length; }
   function emptyYT() {
     return '<div class="empty">' + icon('yt') + '<div>Belum ada data YouTube.</div><div class="xs">Data views diperbarui otomatis setiap ' + esc(cfg().YT_SYNC_HOURS || 3) + ' jam.</div></div>';
   }
@@ -793,7 +828,7 @@
   function homeAdmin() {
     var t = today(), kcfg = KPI.normalizeConfig(cfg());
     var d = D();
-    var todayK = kpiRange(t, t), monthK = kpiPeriod('month');
+    var todayK = kpiRange(t, t), monthK = kpiEval();
     var staff = d.employees.filter(function (e) { return e.active && e.role !== 'ADMIN' && !KPI.isLeader(e); });
     var assigned = staff.filter(function (e) { return d.channels.some(function (c) { return c.employees.indexOf(e.name) >= 0; }) || tasksOf(e.name).length > 0; });
     var reported = {};
@@ -983,6 +1018,7 @@
   function sortReports(a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (b.ts || '').localeCompare(a.ts || ''); }
   function canEdit(r) {
     if (isAdmin()) return true;
+    if (r.review === 'REVISI' && r.employee === S.user.name) return true; // diminta revisi → boleh diperbaiki kapan pun
     var back = Number(cfg().BACKDATE_DAYS) || 3;
     return r.employee === S.user.name && r.date >= KPI.addDays(today(), -back);
   }
@@ -1044,13 +1080,32 @@
         '<div class="field"><label>Channel</label><select class="input" data-f="channel" required>' + chOptions + '</select>' +
         (selCh && !progHere ? '<div class="hint">Target ' + esc(String(cfg().TARGET_PERIOD || 'DAILY').toLowerCase() === 'daily' ? 'harian' : String(cfg().TARGET_PERIOD).toLowerCase()) + ': <b>' + fmtN(memberTarget(selCh, emp)) + '</b> · sudah dilaporkan tanggal ini: <b>' + fmtN(channelActual(selCh.key, f.date, f.date, emp || null)) + '</b>' + (selCh.minDuration ? ' · <b>durasi minimal ' + fmtN(selCh.minDuration) + ' menit per video</b>' : '') + (isShorts(selCh) ? ' · <b>Fase Shorts: publish maksimal ' + fmtN(shortsMax()) + ' Shorts per hari di channel ini</b>' : '') + (selCh.notes ? ' · ' + esc(selCh.notes) : '') + '</div>' : '') + progNote + '</div>' +
         '<div class="field"><label>Jumlah selesai <span class="muted">(dihitung KPI)</span></label><div class="stepper"><button type="button" data-act="qty" data-v="-1" aria-label="Kurangi">−</button><input type="number" inputmode="decimal" min="0" step="1" data-f="qty" value="' + esc(f.qty) + '" required><button type="button" data-act="qty" data-v="1" aria-label="Tambah">+</button></div></div>' +
-        (progHere ? '' : repDetailBox(f)) +
+        (progHere || !detailOn() ? '' : repDetailBox(f)) +
         '<div class="field"><label>Link video / hasil kerja</label><textarea class="input" data-f="links" rows="3" placeholder="Satu link per baris (YouTube / Google Drive)">' + esc(f.links) + '</textarea></div>' +
         '<div class="field"><label>Catatan <span class="muted">(opsional)</span></label><textarea class="input" data-f="notes" rows="2" placeholder="Kendala, info tambahan…">' + esc(f.notes) + '</textarea></div>' +
         '<div class="row"><button class="btn grow" id="report-submit">' + icon(editing ? 'check' : 'plus') + (editing ? 'Simpan perubahan' : 'Kirim laporan') + '</button>' +
         (editing ? '<button type="button" class="btn ghost" data-act="cancel-edit">Batal</button>' : '') + '</div></form>') + '</div>';
   }
 
+  /* ---- 1.16: pemeriksaan laporan oleh manager ---- */
+  function reviewBadge(r) {
+    return r.review === 'REVISI' ? '<div class="notice warn small" style="margin-top:6px"><b>Perlu revisi' + (r.reviewedBy ? ' (' + esc(cap(r.reviewedBy)) + ')' : '') + ':</b> <span translate="no">' + esc(r.reviewNote || '') + '</span><div class="xs">Belum dihitung KPI sampai diperbaiki.</div></div>'
+      : r.review === 'OK' ? '<div><span class="badge st-good">' + icon('check') + 'Sudah diperiksa' + (r.reviewedBy ? ' · ' + esc(cap(r.reviewedBy)) : '') + '</span></div>' : '';
+  }
+  function myRevisions() { return S.user ? D().reports.filter(function (r) { return r.employee === S.user.name && r.review === 'REVISI'; }) : []; }
+  function revBanner() {
+    var n = myRevisions().length;
+    return n ? '<a class="remind-banner" href="#/report" data-act="rep-show-rev">' + icon('alert') + '<div class="grow"><b>' + n + ' laporanmu diminta revisi</b><div class="small">Output laporan itu belum dihitung KPI sampai kamu memperbaikinya.</div></div><span class="btn sm">Perbaiki</span></a>' : '';
+  }
+  function reviewControls(list) {
+    if (!isAdmin()) return '';
+    var st = S.rep, unrev = list.filter(function (r) { return !r.review; }).length, rev = list.filter(function (r) { return r.review === 'REVISI'; }).length;
+    return '<div class="row wrap mt-sm" style="gap:8px"><div class="seg">' + [['', 'Semua'], ['none', 'Belum diperiksa (' + unrev + ')'], ['rev', 'Perlu revisi (' + rev + ')']].map(function (x) {
+      return '<button class="' + ((st.rev || '') === x[0] && !st.sample ? 'active' : '') + '" data-act="rep-rev" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      (st.sample ? '<span class="badge st-footage">Sampel acak ' + st.sample.length + ' laporan</span><button class="btn ghost sm" data-act="rep-sample-clear">Tampilkan semua</button>'
+        : '<button class="btn ghost sm" data-act="rep-sample"' + (unrev ? '' : ' disabled') + '>' + icon('refresh') + 'Ambil 5 sampel acak</button>') + '</div>' +
+      '<p class="xs muted mt-sm">Buka link-nya, lalu tekan ✓ bila sesuai atau ↩ bila perlu direvisi. Laporan yang diminta revisi tidak dihitung KPI sampai diperbaiki karyawannya.</p>';
+  }
   function reportList(list, showEmp) {
     if (!list.length) return '<div class="empty">' + icon('report') + '<div>Belum ada laporan.</div></div>';
     var byDate = {};
@@ -1066,9 +1121,10 @@
             '<div class="col grow"><div class="row wrap" style="gap:6px"><span class="bold ellipsis">' + esc(c ? chTitle(c) : r.channel) + '</span>' + divBadge(c ? c.division : r.division) + '<span class="badge st-none">' + esc(r.task || 'PRODUCTION') + '</span></div>' +
             (showEmp ? '<div class="xs muted">oleh <b>' + esc(cap(r.employee)) + '</b>' + (r.updatedBy && r.updatedBy !== r.employee ? ' · diubah ' + esc(cap(r.updatedBy)) : '') + '</div>' : '') +
             (r.notes ? '<div class="small text-2" translate="' + (r.notes === 'Laporan presensi pulang' ? 'yes' : 'no') + '">' + esc(r.notes) + '</div>' : '') +
-            workDetailBadges(r) +
+            workDetailBadges(r) + reviewBadge(r) +
             (links.length ? '<div class="link-list">' + links.slice(0, 3).map(function (l) { return '<a href="' + esc(l) + '" target="_blank" rel="noopener">' + esc(l.replace(/^https?:\/\/(www\.)?/, '')) + '</a>'; }).join('') + (links.length > 3 ? '<span class="xs muted">+' + (links.length - 3) + ' link lainnya</span>' : '') + '</div>' : '') +
             '</div><div class="col right"><div class="bold num" style="font-size:18px">' + fmtN(r.qty) + '</div>' + (r.gen > 0 || r.edit > 0 ? '<div class="xs muted">selesai</div>' : '') +
+            (isAdmin() ? '<div class="row" style="gap:2px"><button class="btn ghost icon sm" data-act="rev-ok" data-id="' + esc(r.id) + '" title="Sesuai (sudah diperiksa)" aria-label="Sesuai, sudah diperiksa"' + (r.review === 'OK' ? ' disabled' : '') + '>' + icon('check').replace('<svg ', '<svg width="15" height="15" ') + '</button><button class="btn ghost icon sm" data-act="rev-revise" data-id="' + esc(r.id) + '" title="Minta revisi" aria-label="Minta revisi">' + icon('refresh').replace('<svg ', '<svg width="15" height="15" ') + '</button></div>' : '') +
             (canEdit(r) ? '<div class="row" style="gap:2px"><button class="btn ghost icon sm" data-act="edit-report" data-id="' + esc(r.id) + '" aria-label="Ubah">' + icon('edit').replace('<svg ', '<svg width="15" height="15" ') + '</button><button class="btn ghost icon sm" data-act="del-report" data-id="' + esc(r.id) + '" aria-label="Hapus">' + icon('trash').replace('<svg ', '<svg width="15" height="15" ') + '</button></div>' : '') +
             '</div></div>';
         }).join('') + '</div></div>';
@@ -1085,15 +1141,21 @@
       if (who === 'ALL') return true;
       return r.employee === who;
     }).sort(sortReports);
+    var listAll = list;
+    if (isAdmin()) {
+      if (S.rep.sample) list = list.filter(function (r) { return S.rep.sample.indexOf(r.id) >= 0; });
+      else if (S.rep.rev === 'none') list = list.filter(function (r) { return !r.review; });
+      else if (S.rep.rev === 'rev') list = list.filter(function (r) { return r.review === 'REVISI'; });
+    } else if (S.rep.rev === 'rev') list = D().reports.filter(function (r) { return r.employee === S.user.name && r.review === 'REVISI'; }).sort(sortReports);
     var whoOpts = [['ME', 'Laporan saya']];
     if (all) { whoOpts.push(['ALL', 'Semua karyawan']); D().employees.forEach(function (e) { if (e.name !== S.user.name) whoOpts.push([e.name, cap(e.name)]); }); }
     var filters = '<div class="row wrap">' + (whoOpts.length > 1 ? '<select class="input" style="width:auto" data-change="rep-who">' + whoOpts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (who === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>' : '') +
       '<div class="seg">' + [['today', 'Hari ini'], ['last7', '7 hari'], ['month', 'Bulan ini'], ['last30', '30 hari']].map(function (x) { return '<button class="' + (S.rep.range === x[0] ? 'active' : '') + '" data-act="rep-range" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
     var total = list.reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0);
-    return pageHead('Laporan harian', 'Laporan utama sekarang diisi saat presensi pulang. Halaman ini untuk riwayat & tambahan bila ada yang terlewat.') +
+    return pageHead('Laporan harian', 'Laporan utama sekarang diisi saat presensi pulang. Halaman ini untuk riwayat & tambahan bila ada yang terlewat.') + (S.rep.rev === 'rev' ? '' : revBanner()) +
       (attEnabled() && iMustAttend() ? '<div class="notice mb small">' + icon('clock').replace('<svg ', '<svg width="14" height="14" style="vertical-align:-2px" ') + ' Pagi: presensi masuk + foto + to-do. Sore: presensi pulang + laporan progres & output. Form di bawah hanya untuk output yang terlewat.</div>' : '') + projectsCard() + myTasksCard() +
       '<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)" id="report-grid">' + reportForm() +
-      '<div class="card"><div class="card-head"><h2>Riwayat</h2><span class="sub">' + list.length + ' laporan · ' + fmtN(total) + ' output</span></div>' + filters + '<div class="mt-sm">' + reportList(list, who !== 'ME') + '</div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>Riwayat</h2><span class="sub">' + list.length + ' laporan · ' + fmtN(total) + ' output</span></div>' + filters + reviewControls(listAll) + (!isAdmin() && S.rep.rev === 'rev' ? '<div class="row mt-sm"><span class="badge st-warning">Hanya laporan yang perlu direvisi</span><button class="btn ghost sm" data-act="rep-rev" data-v="">Tampilkan semua</button></div>' : '') + '<div class="mt-sm">' + reportList(list, who !== 'ME') + '</div></div></div>' +
       '<style>@media(max-width:900px){#report-grid{grid-template-columns:minmax(0,1fr)!important}}</style>';
   }
 
@@ -1131,6 +1193,8 @@
      ========================================================= */
   function kpiCurrent() {
     var k = S.kpi, t = today();
+    if (k.period === 'auto') k.period = payBasis() ? 'pay' : 'month';
+    if (k.period === 'pay' || k.period === 'lastpay') { if (payBasis()) return kpiPay(k.period === 'pay' ? 0 : -1); k.period = 'month'; }
     var r = k.period === 'custom' && k.from && k.to ? { from: k.from, to: k.to } : KPI.periodRange(k.period === 'custom' ? 'month' : k.period, t);
     return kpiRange(r.from, r.to);
   }
@@ -1144,7 +1208,7 @@
     list.forEach(function (e) { tT += e.target; tA += e.actual; });
     var avg = scored.length ? Math.round(scored.reduce(function (s, e) { return s + e.score; }, 0) / scored.length) : null;
     var disc = scored.length ? scored.reduce(function (s, e) { return s + (e.discipline || 0); }, 0) / scored.length : null;
-    var periods = [['today', 'Hari ini'], ['week', 'Minggu ini'], ['month', 'Bulan ini'], ['lastmonth', 'Bulan lalu'], ['last30', '30 hari'], ['custom', 'Kustom']];
+    var periods = (payBasis() ? [['pay', 'Periode gajian ini'], ['lastpay', 'Periode gajian lalu']] : []).concat([['today', 'Hari ini'], ['week', 'Minggu ini'], ['month', 'Bulan ini'], ['lastmonth', 'Bulan lalu'], ['last30', '30 hari'], ['custom', 'Kustom']]);
     var counts = { ALL: res.list.length };
     res.list.forEach(function (e) { e.divisions.forEach(function (d) { counts[d] = (counts[d] || 0) + 1; }); });
 
@@ -1159,7 +1223,7 @@
       '<div class="card stat"><div class="label">Capaian output</div><div class="value num">' + fmtPct(tT ? tA / tT : null) + '</div><div class="delta muted num">' + fmtN(tA) + ' dari ' + fmtN(tT) + '</div></div>' +
       '<div class="card stat"><div class="label">Disiplin laporan</div><div class="value num">' + fmtPct(disc) + '</div><div class="delta muted">rata-rata hari terisi</div></div>' +
       (res.config.weightAttendance > 0 && attEnabled()
-        ? '<div class="card stat"><div class="label">Kehadiran rata-rata</div><div class="value num">' + fmtPct((function () { var a = list.filter(function (e) { return e.attendance != null; }); return a.length ? a.reduce(function (s, e) { return s + e.attendance; }, 0) / a.length : null; })()) + '</div><div class="delta muted">' + res.summary.workdays + ' hari kerja · ' + esc(fmtDate(res.from)) + ' – ' + esc(fmtDate(res.effTo < res.from ? res.from : res.effTo)) + '</div></div></div>'
+        ? '<div class="card stat"><div class="label">Kehadiran rata-rata</div><div class="value num">' + fmtPct((function () { var a = list.filter(function (e) { return e.attendance != null; }); return a.length ? a.reduce(function (s, e) { return s + e.attendance; }, 0) / a.length : null; })()) + '</div><div class="delta muted">' + (res.grouped ? 'tiap orang pada periode gajiannya' : res.summary.workdays + ' hari kerja · ' + esc(fmtDate(res.from)) + ' – ' + esc(fmtDate(res.effTo < res.from ? res.from : res.effTo))) + '</div></div></div>'
         : '<div class="card stat"><div class="label">Hari kerja dihitung</div><div class="value num">' + res.summary.workdays + '</div><div class="delta muted">' + esc(fmtDate(res.from)) + ' – ' + esc(fmtDate(res.effTo < res.from ? res.from : res.effTo)) + '</div></div></div>');
 
     var me = S.user.name;
@@ -1169,7 +1233,7 @@
     var rows = list.map(function (e, i) {
       return '<tr class="clickable" data-act="kpi-detail" data-name="' + esc(e.name) + '"' + (e.name === me ? ' style="background:var(--accent-soft)"' : '') + '>' +
         '<td class="muted bold num">' + (e.score == null ? '–' : i + 1) + '</td>' +
-        '<td><div class="row">' + personAvatar(e.name, 'sm') + '<div class="col"><span class="bold">' + esc(cap(e.name)) + (e.name === me ? ' <span class="xs muted">(kamu)</span>' : '') + '</span><span class="row" style="gap:4px">' + e.divisions.map(divBadge).join('') + '</span></div></div></td>' +
+        '<td><div class="row">' + personAvatar(e.name, 'sm') + '<div class="col"><span class="bold">' + esc(cap(e.name)) + (e.name === me ? ' <span class="xs muted">(kamu)</span>' : '') + '</span><span class="row" style="gap:4px">' + e.divisions.map(divBadge).join('') + '</span>' + (res.grouped && e.from ? '<span class="xs muted nowrap">' + esc(periodTxt({ from: e.from, to: e.to })) + '</span>' : '') + '</div></div></td>' +
         '<td class="num">' + fmtN(e.target) + unitHtml(e) + '</td><td class="num bold">' + fmtN(e.actual) + unitHtml(e) + '</td>' +
         '<td style="min-width:150px"><div class="row" style="gap:8px"><div class="grow">' + bar(e.achievement) + '</div><span class="num small bold" style="width:44px;text-align:right">' + fmtPct(e.achievement) + '</span></div></td>' +
         '<td class="num">' + fmtPct(e.discipline) + '<div class="xs muted">' + e.reportedDays + '/' + e.workdays + ' hari</div></td>' +
@@ -1193,6 +1257,7 @@
         : '<b>Skor KPI</b> = capaian (maks. 100%) × ' + c.weightOutput + '% + disiplin × ' + c.weightDiscipline + '%.<br>') +
       (c.weightOutcome > 0 ? '<b>Hasil channel</b> (khusus channel yang diberi target views / subscriber per bulan) = pertumbuhan views & subscriber ÷ target yang dibagi rata per hari, maks. 150% per channel. Masuk ke skor dengan bobot ' + c.weightOutcome + '%.<br>' : '') +
       (c.weightConsistency > 0 ? '<b>Konsistensi harian</b> (khusus pekerjaan yang dinilai dari jumlah per hari) = hari yang capai target ÷ hari bertarget. Hari ini baru dihitung setelah target tercapai atau harinya lewat; hari izin/sakit/cuti tidak dihitung. Masuk ke skor dengan bobot ' + c.weightConsistency + '%.<br>' : '') +
+      (payBasis() ? '<b>Periode penilaian</b>: tiap orang dinilai pada periode gajiannya sendiri, dari tanggal gajian bulan lalu sampai sehari sebelum gajian (mis. gajian tgl 10 → 10 s/d 9; tgl 23 → 23 s/d 22). Rumusnya sama untuk semua orang.<br>' : '') +
       'Hari kerja: ' + c.workDays.map(function (d) { return ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'][d - 1]; }).join(', ') + '. Status: ≥90 Sangat baik · ≥75 Baik · ≥60 Cukup · &lt;60 Perlu perhatian.<br>' +
       '<b>Manager & bos tidak masuk peringkat KPI</b>, tetapi channel yang mereka pegang tetap dipantau views-nya.' +
       (isAdmin() ? '<br><span class="muted">Ubah bobot, hari kerja & arti target di Admin → Pengaturan.</span>' : '') + '</div></details>';
@@ -1206,6 +1271,7 @@
     var res = kpiCurrent();
     var e = res.list.filter(function (x) { return x.name === name; })[0];
     if (!e) return;
+    if (res.grouped && e.from) res = { from: e.from, to: e.to, effTo: e.effTo || res.effTo, list: res.list, config: res.config, summary: res.summary };
     var days = [];
     if (res.from <= res.effTo) KPI.eachDay(res.from, res.effTo, function (d) { days.push(d); });
     if (days.length > 62) days = days.slice(-62);
@@ -1232,7 +1298,7 @@
         (e.consistency != null ? '<div class="notice small mt"><span>Konsistensi harian:</span> <b>' + fmtPct(e.consistency) + '</b> <span>— ' + consLine(e) + ' · streak ' + e.consist.streak + ' hari · terpanjang ' + e.consist.best + ' hari.</span></div>' : '') +
         (e.outcome != null ? '<div class="notice small mt">' + icon('trend').replace('<svg ', '<svg width="14" height="14" style="vertical-align:-2px" ') + ' <span>Hasil channel:</span> <b>' + fmtPct(e.outcome) + '</b> <span>— pertumbuhan views & subscriber dibanding target bulanan.</span></div>' : '') +
         '<div class="card-head mt"><h3>Output harian</h3><div class="legend"><span><i style="background:var(--accent)"></i>Aktual</span><span><i class="dash"></i>Target</span></div></div><div id="kpi-chart"></div>' +
-        '<h3 class="mt mb">Per channel</h3><div class="table-wrap"><table class="table"><thead><tr><th>Channel</th><th class="num">Target</th><th class="num">Aktual</th><th class="num">Capaian</th><th class="num" title="Video yang terdeteksi terbit di YouTube pada periode ini (yang memenuhi durasi minimal channel)">Upload YT</th>' + (anyOut ? '<th class="num">Hasil channel</th>' : '') + '</tr></thead><tbody>' + chRows + '</tbody></table></div>' + workDetailHtml(e.name, res.from, res.effTo < res.from ? res.from : res.effTo),
+        '<h3 class="mt mb">Per channel</h3><div class="table-wrap"><table class="table"><thead><tr><th>Channel</th><th class="num">Target</th><th class="num">Aktual</th><th class="num">Capaian</th><th class="num" title="Video yang terdeteksi terbit di YouTube pada periode ini (yang memenuhi durasi minimal channel)">Upload YT</th>' + (anyOut ? '<th class="num">Hasil channel</th>' : '') + '</tr></thead><tbody>' + chRows + '</tbody></table></div>' + videosByHtml(e.name, res.from, res.effTo < res.from ? res.from : res.effTo) + workDetailHtml(e.name, res.from, res.effTo < res.from ? res.from : res.effTo),
       mount: function () {
         Charts.bars($('#kpi-chart'), {
           labels: days, values: days.map(function (d) { return e.daily[d] ? e.daily[d].a : 0; }),
@@ -1393,7 +1459,7 @@
   function teamCard(c) {
     var list = membersOf(c), me = S.user && S.user.name, all = seeAll();
     if (!list.length && !isAdmin() && !(c.pastMembers || []).length) return '';
-    var kT = kpiPeriod('today'), kM = kpiPeriod('month');
+    var kT = kpiPeriod('today'), kM = kpiEval();
     function rowOf(k, name) { var e = k.list.filter(function (x) { return x.name === name; })[0]; return e ? e.channels.filter(function (x) { return x.key === c.key; })[0] || null : null; }
     var rows = list.map(function (m) {
       var vis = all || m.name === me, td = vis ? rowOf(kT, m.name) : null, mo = vis ? rowOf(kM, m.name) : null;
@@ -1518,6 +1584,21 @@
     }
     return '<div class="remind-banner"' + (d === t || d === tmr ? '' : ' style="background:var(--surface-2);color:var(--text-2)"') + '>' + icon('refresh') + '<div class="grow"><b>' + esc(msg) + '</b><div class="small">' + esc(sub) + '</div></div></div>';
   }
+  /* ---- 1.16: pengaturan baru (kalender libur, jenis pekerjaan, penyederhanaan) ---- */
+  function cfgOn(k, def) { var v = cfg()[k]; return v == null || String(v).trim() === '' ? !!def : /^(true|ya|yes|1)$/i.test(String(v).trim()); }
+  /** Backend lama (tanpa pengaturan ini) → tetap tampil seperti dulu. */
+  function watchOn() { return cfg().WATCH_ENABLED == null ? true : cfgOn('WATCH_ENABLED', false); }
+  function detailOn() { return cfg().REPORT_DETAIL_ENABLED == null ? true : cfgOn('REPORT_DETAIL_ENABLED', false); }
+  function holidayName(d) { var h = attCfg().holidays; return (h && h[d]) || ''; }
+  function rawCfg() { return (D().admin && D().admin.configRaw) || cfg(); }
+  function jobTypes() {
+    return String(rawCfg().JOB_TYPES || '').split(/[;\n]+/).map(function (x) {
+      var m = x.match(/^\s*(.+?)\s*[:=]\s*([\d.,]+)\s*$/);
+      return m ? { name: m[1].trim(), target: Number(m[2].replace(',', '.')) || 0 } : null;
+    }).filter(Boolean);
+  }
+  function jobTypeOf(label) { var l = String(label || '').trim().toUpperCase(); return jobTypes().filter(function (x) { return x.name.toUpperCase() === l; })[0] || null; }
+  function jobLabelList() { var out = jobTypes().map(function (x) { return x.name; }); JOB_LABELS.forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); }); return out; }
   function upsertAtt(rec) {
     var list = D().attendance = D().attendance || [];
     for (var i = 0; i < list.length; i++) if (list[i].name === rec.name && list[i].date === rec.date) { list[i] = rec; return; }
@@ -1539,7 +1620,7 @@
       if (ar.code === 'TERLAMBAT') return { code: 'TERLAMBAT', label: 'Terlambat ' + durTxt(ar.lateMin), cls: 'st-critical', lateMin: ar.lateMin, footage: ar.footage };
       return { code: 'TEPAT', label: 'Tepat waktu', cls: 'st-good' };
     }
-    if (!work) return { code: 'LIBUR', label: 'Libur', cls: 'st-none' };
+    if (!work) return { code: 'LIBUR', label: holidayName(date) ? 'Libur: ' + holidayName(date) : 'Libur', cls: 'st-none' };
     if (c.attendanceStart && date < c.attendanceStart) return { code: 'NA', label: 'Belum berlaku', cls: 'st-none' };
     if (date < today()) return { code: 'ALPA', label: 'Tanpa keterangan', cls: 'st-critical' };
     return { code: 'BELUM', label: 'Belum presensi', cls: 'st-warning' };
@@ -1782,11 +1863,31 @@
   }
   function renderReportEditor(m) {
     var co = S.co, box = $('#co-tasks', m);
+    // 1.16: tiap pekerjaan boleh diberi "jumlah selesai" + channel; jumlahnya otomatis menjadi Output untuk KPI
+    function ochOf(t) { if (t.och !== undefined) return t.och; var has = co.outputs.some(function (o) { return o.channel === t.channel; }); return has ? t.channel : co.outputs.length === 1 ? co.outputs[0].channel : ''; }
+    function qtyRow(t, i, kind) {
+      if (!co.outputs.length) return '';
+      var id = kind + ':' + i, cur = ochOf(t);
+      return '<div class="row wrap mt-sm" style="gap:8px"><span class="small text-2">Jumlah selesai</span><input class="input" type="number" min="0" inputmode="numeric" style="width:92px" data-q="' + id + '" value="' + esc(t.qty == null ? '' : t.qty) + '" placeholder="—" aria-label="Jumlah selesai pekerjaan ini">' +
+        (co.outputs.length > 1 ? '<select class="input" style="width:auto;max-width:230px" data-qc="' + id + '" aria-label="Masuk ke channel"><option value="">— pilih channel —</option>' + co.outputs.map(function (o) { var ch = channelByKey(o.channel); return '<option value="' + esc(o.channel) + '"' + (cur === o.channel ? ' selected' : '') + '>' + esc(ch ? chTitle(ch) : o.channel) + '</option>'; }).join('') + '</select>'
+          : '<span class="xs muted">→ ' + esc(chTitle(channelByKey(co.outputs[0].channel)) || '') + '</span>') + '</div>';
+    }
+    function syncOut() {
+      var all = co.tasks.concat(co.extra);
+      co.outputs.forEach(function (o, i) {
+        var mine = all.filter(function (t) { return t.qty !== '' && t.qty != null && ochOf(t) === o.channel; });
+        if (mine.length) { o.qty = mine.reduce(function (s2, t) { return s2 + (Number(t.qty) || 0); }, 0); o.auto = true; }
+        else if (o.auto) { o.qty = ''; o.auto = false; }
+        var inp = $('[data-oi="' + i + '"]');
+        if (inp && (mine.length || inp.value !== String(o.qty))) inp.value = o.qty;
+      });
+    }
+    function taskOf(id) { var p = id.split(':'); return (p[0] === 'extra' ? co.extra : co.tasks)[+p[1]]; }
     function taskHtml(t, i, kind) {
       return '<div class="task-card">' + (kind === 'extra'
         ? '<div class="row" style="gap:8px"><input class="input grow" data-xt="' + i + '" value="' + esc(t.text) + '" placeholder="Pekerjaan tambahan"><button type="button" class="btn ghost icon sm" data-xr="' + i + '" aria-label="Hapus">' + icon('x') + '</button></div>'
         : '<div class="bold"><span translate="no">' + (i + 1) + '. ' + esc(t.text) + '</span>' + (t.channel && channelByKey(t.channel) ? ' <span class="xs muted">· ' + esc(chTitle(channelByKey(t.channel))) + '</span>' : '') + '</div>') +
-        progressControl(kind, i, t.progress) +
+        progressControl(kind, i, t.progress) + qtyRow(t, i, kind) +
         '<input class="input mt-sm" data-' + (kind === 'extra' ? 'xn' : 'tn') + '="' + i + '" value="' + esc(t.note) + '" placeholder="Catatan (opsional)' + (t.progress === 90 ? ', misal: bagian yang direvisi' : '') + '"></div>';
     }
     box.innerHTML = (co.tasks.length ? co.tasks.map(function (t, i) { return taskHtml(t, i, 'task'); }).join('') : '<div class="notice small mb">Tidak ada to-do pagi. Tambahkan pekerjaan yang kamu kerjakan hari ini.</div>') +
@@ -1795,6 +1896,9 @@
     $('#co-avg', m).textContent = all.length ? 'Rata-rata penyelesaian: ' + Math.round(all.reduce(function (s, t) { return s + t.progress; }, 0) / all.length) + '%' : '';
     $$('[data-pv]', box).forEach(function (b) { b.onclick = function () { var list = b.dataset.pk === 'extra' ? co.extra : co.tasks; list[+b.dataset.pi].progress = +b.dataset.pv; renderReportEditor(m); }; });
     $$('[data-pr]', box).forEach(function (r) { r.oninput = function () { var list = r.dataset.pr === 'extra' ? co.extra : co.tasks; list[+r.dataset.pi].progress = +r.value; r.nextElementSibling.textContent = r.value + '%'; var bar = r.parentNode.nextElementSibling.querySelector('span'); if (bar) bar.style.width = r.value + '%'; }; r.onchange = function () { renderReportEditor(m); }; });
+    $$('[data-q]', box).forEach(function (el) { el.oninput = function () { var t = taskOf(el.dataset.q); if (!t) return; t.qty = el.value === '' ? '' : Math.max(0, Number(el.value) || 0); if (t.och === undefined) t.och = ochOf(t); syncOut(); if (S.coSave) S.coSave(); }; });
+    $$('[data-qc]', box).forEach(function (el) { el.onchange = function () { var t = taskOf(el.dataset.qc); if (!t) return; t.och = el.value; syncOut(); if (S.coSave) S.coSave(); }; });
+    syncOut();
     $$('[data-tn]', box).forEach(function (el) { el.oninput = function () { co.tasks[+el.dataset.tn].note = el.value; }; });
     $$('[data-xn]', box).forEach(function (el) { el.oninput = function () { co.extra[+el.dataset.xn].note = el.value; }; });
     $$('[data-xt]', box).forEach(function (el) { el.oninput = function () { co.extra[+el.dataset.xt].text = el.value; }; });
@@ -1811,7 +1915,7 @@
     S.co = {
       tasks: todo.map(function (x) { return { text: x.text, channel: x.channel || '', progress: null, note: '' }; }),
       extra: todo.length ? [] : [{ text: '', progress: null, note: '' }],
-      outputs: mine.map(function (ch) { return { channel: ch.key, qty: 0, links: '', gen: 0, genFor: 'HARI_INI', edit: 0, editPct: '' }; }), ot: false, projects: {}, taskUpd: {}
+      outputs: mine.map(function (ch) { return { channel: ch.key, qty: '', links: '', gen: 0, genFor: 'HARI_INI', edit: 0, editPct: '' }; }), ot: false, projects: {}, taskUpd: {}
     };
     // 1.8: pulihkan draf presensi pulang (hari yang sama)
     var dr = draftGet('co'), restored = false;
@@ -1819,7 +1923,7 @@
       S.co.tasks.forEach(function (x, i) { var y = (dr.co.tasks || [])[i]; if (y && y.text === x.text) { x.progress = y.progress == null ? null : y.progress; x.note = y.note || ''; if (x.progress != null || x.note) restored = true; } });
       var ex = (dr.co.extra || []).filter(function (x) { return String(x.text || '').trim() || x.progress != null; });
       if (ex.length) { S.co.extra = ex.map(function (x) { return { text: x.text || '', progress: x.progress == null ? null : x.progress, note: x.note || '' }; }); restored = true; }
-      S.co.outputs.forEach(function (o) { var y = (dr.co.outputs || []).filter(function (z) { return z.channel === o.channel; })[0]; if (y) { o.qty = Math.max(0, Number(y.qty) || 0); o.links = y.links || ''; o.gen = Math.max(0, Number(y.gen) || 0); o.genFor = y.genFor === 'BESOK' ? 'BESOK' : 'HARI_INI'; o.edit = Math.max(0, Number(y.edit) || 0); o.editPct = y.editPct == null ? '' : y.editPct; if (o.qty || o.links || o.gen || o.edit) restored = true; } });
+      S.co.outputs.forEach(function (o) { var y = (dr.co.outputs || []).filter(function (z) { return z.channel === o.channel; })[0]; if (y) { o.qty = y.qty === '' || y.qty == null ? '' : Math.max(0, Number(y.qty) || 0); o.links = y.links || ''; o.gen = Math.max(0, Number(y.gen) || 0); o.genFor = y.genFor === 'BESOK' ? 'BESOK' : 'HARI_INI'; o.edit = Math.max(0, Number(y.edit) || 0); o.editPct = y.editPct == null ? '' : y.editPct; if (o.qty || o.links || o.gen || o.edit) restored = true; } });
       Object.keys(dr.co.projects || {}).forEach(function (id) { if (activeProjectsOf(me).some(function (p) { return p.id === id; })) { S.co.projects[id] = dr.co.projects[id]; restored = true; } });
     }
     if (dr && dr.date === t && dr.co) Object.keys(dr.co.taskUpd || {}).forEach(function (id) { if (tasksOf(me).some(function (x) { return x.id === id; })) { S.co.taskUpd[id] = dr.co.taskUpd[id]; restored = true; } });
@@ -1830,12 +1934,12 @@
       .concat(D().employees.filter(function (e) { return e.role === 'ADMIN' && !KPI.isLeader(e) && e.name !== me; }).map(function (e) { return [e.name, 'Admin ' + cap(e.name)]; }))
       .concat(leaders('BOSS').map(function (e) { return [e.name, 'Bos ' + cap(e.name)]; }))
       .concat([['Inisiatif sendiri', 'Inisiatif sendiri'], ['LAINNYA', 'Lainnya…']]);
-    var outHtml = mine.length ? '<h3 class="mt mb">Output untuk KPI</h3><div class="xs muted mb">Jumlah yang selesai hari ini per channel (dipakai untuk menghitung capaian KPI). Isi 0 jika tidak ada.</div>' +
+    var outHtml = mine.length ? '<h3 class="mt mb">Output untuk KPI</h3><div class="xs muted mb"><b>Wajib diisi untuk setiap channel</b>: jumlah yang selesai hari ini. Terisi otomatis dari "Jumlah selesai" di tiap pekerjaan di atas; boleh juga diisi langsung. Hanya angka di sini yang masuk KPI — angka yang ditulis di teks to-do tidak dihitung. Isi 0 jika memang tidak ada yang selesai.</div>' +
       mine.map(function (ch, i) {
         var already = channelActual(ch.key, t, t, me), mm = memberOf(ch, me), o = S.co.outputs[i];
         return '<div class="out-row"><div class="col grow" style="min-width:160px"><span class="bold ellipsis">' + esc(chTitle(ch)) + (mm && mm.label ? ' <span class="badge st-none">' + esc(mm.label) + '</span>' : '') + '</span><span class="xs muted">Target ' + fmtN(channelTargetToday(ch, me)) + (already ? ' · sudah dilaporkan ' + fmtN(already) : '') + (ch.minDuration ? ' · min. ' + ch.minDuration + ' menit/video' : '') + '</span></div>' +
-          '<div class="stepper" style="width:140px"><button type="button" data-oq="' + i + '" data-d="-1" aria-label="Kurangi">−</button><input type="number" min="0" inputmode="numeric" data-oi="' + i + '" value="' + esc(o.qty) + '"><button type="button" data-oq="' + i + '" data-d="1" aria-label="Tambah">+</button></div>' +
-          '<input class="input" data-ol="' + i + '" value="' + esc(o.links) + '" placeholder="Link video (opsional, pisahkan dengan spasi)" style="flex:1 1 220px">' + outDetailHtml(o, i) + '</div>';
+          '<div class="stepper" style="width:140px"><button type="button" data-oq="' + i + '" data-d="-1" aria-label="Kurangi">−</button><input type="number" min="0" inputmode="numeric" data-oi="' + i + '" value="' + esc(o.qty) + '" placeholder="?" aria-label="Jumlah selesai"><button type="button" data-oq="' + i + '" data-d="1" aria-label="Tambah">+</button></div>' +
+          '<input class="input" data-ol="' + i + '" value="' + esc(o.links) + '" placeholder="Link video (opsional, pisahkan dengan spasi)" style="flex:1 1 220px">' + (detailOn() ? outDetailHtml(o, i) : '') + '</div>';
       }).join('') : '';
     openModal({
       title: 'Presensi pulang & laporan akhir', wide: true,
@@ -1857,7 +1961,7 @@
         m.addEventListener('click', function () { if (S.coSave) S.coSave(); });
         $('#co-add', m).onclick = function () { S.co.extra.push({ text: '', progress: null, note: '' }); renderReportEditor(m); var l = $$('[data-xt]', m); if (l.length) l[l.length - 1].focus(); };
         $$('[data-oq]', m).forEach(function (b) { b.onclick = function () { var i = +b.dataset.oq, inp = $('[data-oi="' + i + '"]', m); var v = Math.max(0, (Number(inp.value) || 0) + Number(b.dataset.d)); inp.value = v; S.co.outputs[i].qty = v; }; });
-        $$('[data-oi]', m).forEach(function (el) { el.oninput = function () { S.co.outputs[+el.dataset.oi].qty = Math.max(0, Number(el.value) || 0); }; });
+        $$('[data-oi]', m).forEach(function (el) { el.oninput = function () { S.co.outputs[+el.dataset.oi].qty = el.value === '' ? '' : Math.max(0, Number(el.value) || 0); }; });
         $$('[data-ol]', m).forEach(function (el) { el.oninput = function () { S.co.outputs[+el.dataset.ol].links = el.value; }; });
         bindOutDetail(m);
         bindProgressInputs(m, 'ct', function (id, v) { S.co.taskUpd[id] = v; });
@@ -1878,6 +1982,12 @@
           if (miss) return toast('Pilih progres untuk "' + miss.text + '".', 'error');
           var badOut = co.outputs.filter(function (o) { return o.edit > 0 && (o.editPct === '' || o.editPct == null || !(Number(o.editPct) >= 0 && Number(o.editPct) <= 100)); })[0];
           if (badOut) return toast('Isi progres editing (0–100%) untuk ' + chTitle(channelByKey(badOut.channel)) + '.', 'error');
+          var needOut = co.outputs.filter(function (o) { return o.qty === '' || o.qty == null; })[0];
+          if (needOut) {
+            var inpN = $('[data-oi="' + co.outputs.indexOf(needOut) + '"]');
+            if (inpN) { inpN.scrollIntoView({ block: 'center' }); inpN.focus(); }
+            return toast('Isi "Output untuk KPI" untuk ' + chTitle(channelByKey(needOut.channel)) + ' (isi 0 kalau memang belum ada yang selesai).', 'error');
+          }
           var payload = { tasks: tasks, outputs: co.outputs.filter(function (o) { return o.qty > 0 || o.gen > 0 || o.edit > 0; }).map(function (o) {
             return { channel: o.channel, qty: o.qty, links: o.links, gen: o.gen, genFor: o.genFor, edit: o.edit, editPct: o.edit > 0 ? Number(o.editPct) : '' };
           }) };
@@ -1974,7 +2084,7 @@
     if (isAdmin() || isViewer()) tabs.push(['team', 'Tim per hari']);
     if (isAdmin()) { var pend = pendingPerms().length; tabs.push(['approve', 'Persetujuan' + (pend ? ' <span class="count-badge">' + pend + '</span>' : '')]); }
     if (isAdmin() || isViewer()) tabs.push(['recap', 'Rekap bulanan']);
-    if (isAdmin() || isViewer()) { var oa = openAlertsCount(); tabs.push(['watch', 'Pantauan kerja' + (oa ? ' <span class="count-badge">' + oa + '</span>' : '')]); }
+    if ((isAdmin() || isViewer()) && watchOn()) { var oa = openAlertsCount(); tabs.push(['watch', 'Pantauan kerja' + (oa ? ' <span class="count-badge">' + oa + '</span>' : '')]); }
     var ids = tabs.map(function (x) { return x[0]; });
     var tab = ids.indexOf(S.attTab) >= 0 ? S.attTab : ids[0];
     var body = tab === 'watch' ? watchView() : tab === 'perm' ? attPermView() : tab === 'team' ? attTeamView() : tab === 'approve' ? attApproveView() : tab === 'recap' ? attRecapView() : attMeView();
@@ -2006,7 +2116,7 @@
   }
   function attMeView() {
     var me = S.user.name, t = today(), c = attCfg();
-    var payDay = Number(D().payDay) || 0, payMode = S.attMode === 'pay' && payDay > 0;
+    var payDay = Number(D().payDay) || 0, payMode = (S.attMode || (payBasis() ? 'pay' : 'month')) === 'pay' && payDay > 0;
     var ym = S.attMonth || (payMode ? KPI.payMonthOf(payDay, t) : t.slice(0, 7));
     var per = payMode ? KPI.payPeriod(payDay, ym) : { from: ym + '-01', to: KPI.monthEnd(ym + '-01') };
     var r = recapRange(me, per.from, per.to);
@@ -2021,7 +2131,7 @@
       if (rec && rec.otMin) notes.push('Lembur ' + durTxt(rec.otMin) + ': ' + rec.otFor + ' (perintah ' + rec.otBy + ')');
       if (rec && rec.early) notes.push('Pulang awal: ' + rec.early);
       if (rec && rec.notes && rec.updatedBy && rec.updatedBy !== me) notes.push(rec.notes);
-      return '<tr><td class="nowrap">' + esc(fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' })) + '</td><td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + swapBadge(me, d) + geoBadge(rec) + '</div></td>' +
+      return '<tr><td class="nowrap">' + esc(fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' })) + '</td><td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + forgotBadge(rec) + swapBadge(me, d) + geoBadge(rec) + '</div></td>' +
         '<td class="num">' + (rec ? t5(rec.in) : '—') + '</td><td class="num">' + (rec && rec.out ? t5(rec.out) : '—') + '</td>' +
         '<td class="num">' + (rec && rec.completion !== '' && rec.completion != null ? rec.completion + '%' : '—') + '</td><td class="small text-2">' + esc(notes.join(' · ')) + '</td>' +
         '<td class="right">' + (rec ? '<button class="btn ghost sm" data-act="att-detail" data-name="' + esc(me) + '" data-date="' + d + '">Detail</button>' : '') + '</td></tr>';
@@ -2033,6 +2143,7 @@
         miniStat('Skor kehadiran', fmtPct(r.rate), 'dipakai di KPI') +
         miniStat('Tepat waktu', r.onTime, r.excusedLate ? '+' + r.excusedLate + ' terlambat (izin)' : 'hari') +
         (r.footage ? miniStat('Cari footage (izin)', r.footage, 'hari · tiba ≤ ' + hm(c.footageMax)) : '') +
+        (r.forgot ? miniStat('Lupa absen', r.forgot + ' / ' + c.forgotLimit, r.forgotOver ? 'denda Rp ' + fmtN(r.forgotFines) : 'masih dalam batas', r.forgotOver ? 'down' : '') : '') +
         miniStat('Terlambat', r.late, r.late ? 'total ' + durTxt(r.lateMin) : 'hari', r.late ? 'down' : '') +
         miniStat('Denda', 'Rp ' + fmtN(r.fines), r.late + ' × Rp ' + fmtN(c.lateFine), r.fines ? 'down' : '') +
         miniStat('Tanpa keterangan', r.alpa, 'hari', r.alpa ? 'down' : '') +
@@ -2121,22 +2232,43 @@
       var fp = footageFor(e.name, d);
       if (fp && fp.status === 'APPROVED') info.unshift('Cari footage' + (fp.reason ? ': ' + fp.reason : '') + (!rec && d === today() ? ' (belum tiba, batas ' + hm(c.footageMax) + ')' : ''));
       return '<tr><td><div class="row">' + personAvatar(e.name, 'sm') + '<div class="col"><span class="bold">' + esc(cap(e.name)) + '</span>' + (KPI.isLeader(e) ? posBadge(e) : '') + '</div></div></td>' +
-        '<td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + swapBadge(e.name, d) + geoBadge(rec) + '</div></td><td class="num">' + (rec ? t5(rec.in) : '—') + '</td><td class="num">' + (rec && rec.out ? t5(rec.out) : '—') + '</td>' +
+        '<td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + forgotBadge(rec) + swapBadge(e.name, d) + geoBadge(rec) + '</div></td><td class="num">' + (rec ? t5(rec.in) : '—') + '</td><td class="num">' + (rec && rec.out ? t5(rec.out) : '—') + '</td>' +
         '<td class="num">' + (rec && rec.todoCount ? rec.todoCount : '—') + '</td><td class="num">' + (rec && rec.completion !== '' && rec.completion != null ? rec.completion + '%' : '—') + '</td>' +
         '<td class="small text-2">' + esc(info.join(' · ')) + '</td><td class="right nowrap">' +
         (rec ? '<button class="btn ghost sm" data-act="att-detail" data-name="' + esc(e.name) + '" data-date="' + d + '">' + ((isAdmin() || isViewer()) && rec.hasPhoto ? icon('eye') + 'Foto & laporan' : 'Detail') + '</button> ' : '') +
         (isAdmin() ? '<button class="btn ghost sm" data-act="edit-att" data-name="' + esc(e.name) + '">' + icon('edit') + 'Koreksi</button>' : '') + '</td></tr>';
     }).join('');
     return '<div class="row between wrap mb"><div class="row wrap"><input class="input" style="width:auto" type="date" data-change="att-date" value="' + esc(d) + '" max="' + today() + '">' +
-      (KPI.isWorkday(d, c) ? '' : '<span class="badge st-none">Hari libur</span>') + '</div>' +
+      (KPI.isWorkday(d, c) ? '' : '<span class="badge st-none">Hari libur' + (holidayName(d) ? ': <span translate="no">' + esc(holidayName(d)) + '</span>' : '') + '</span>') + '</div>' +
       (isAdmin() ? '<button class="btn ghost" data-act="edit-att" data-name="">' + icon('plus') + 'Input presensi manual</button>' : '') + '</div>' +
       '<div class="grid grid-4 mb">' + miniStat('Tepat waktu', cnt.TEPAT, cnt.FOOTAGE ? '+' + cnt.FOOTAGE + ' cari footage (izin)' : 'orang') + miniStat('Terlambat', cnt.TERLAMBAT, 'orang', cnt.TERLAMBAT ? 'down' : '') +
       miniStat('Izin / sakit / cuti', cnt.IZIN, 'orang') + miniStat(d === today() ? 'Belum presensi' : 'Tanpa keterangan', cnt.BELUM, 'orang', cnt.BELUM ? 'down' : '') + '</div>' +
       '<div class="card pad-0"><div class="table-wrap"><table class="table"><thead><tr><th>Nama</th><th>Status</th><th class="num">Masuk</th><th class="num">Pulang</th><th class="num">To-do</th><th class="num">Selesai</th><th>Keterangan</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }
 
-  function attEditModal(name) {
-    var d = S.attDate || today(), rec = name ? attOf(name, d) : null;
+  function forgotBadge(rec) { return rec && rec.forgot ? '<span class="badge st-warning">' + icon('edit') + 'Lupa absen</span>' : ''; }
+  /** Rincian per hari satu orang pada satu rentang, dengan tombol Koreksi per hari (untuk admin). */
+  function attDaysModal(name, from, to) {
+    var t = today(), days = [];
+    if (to > t) to = t;
+    if (from <= to) KPI.eachDay(from, to, function (d) { days.unshift(d); });
+    var rows = days.map(function (d) {
+      var s = dayStatus(name, d), rec = attOf(name, d);
+      if (s.code === 'LIBUR' || s.code === 'NA') return '';
+      return '<tr><td class="nowrap">' + esc(fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' })) + '</td><td><div class="row wrap" style="gap:4px">' + statusBadgeAtt(s) + forgotBadge(rec) + swapBadge(name, d) + '</div></td>' +
+        '<td class="num">' + (rec && rec.in ? t5(rec.in) : '—') + '</td><td class="num">' + (rec && rec.out ? t5(rec.out) : '—') + '</td>' +
+        '<td class="right">' + (isAdmin() ? '<button class="btn ghost sm" data-act="edit-att" data-name="' + esc(name) + '" data-date="' + d + '">' + icon('edit') + (rec && rec.in ? 'Koreksi' : 'Isi presensi') + '</button>' : '') + '</td></tr>';
+    }).join('');
+    var r = recapRange(name, from, to), c = attCfg();
+    openModal({
+      title: 'Presensi ' + esc(cap(name)) + ' <span class="small muted">' + esc(periodTxt({ from: from, to: to })) + '</span>', wide: true,
+      body: '<div class="notice small mb">Lupa absen di rentang ini: <b>' + r.forgot + ' dari ' + c.forgotLimit + '</b> yang diperbolehkan' + (r.forgotOver ? ' · <b class="down">' + r.forgotOver + '× melewati batas = denda Rp ' + fmtN(r.forgotFines) + '</b>' : '') + '. ' +
+        (isAdmin() ? 'Tekan <b>Isi presensi</b> pada hari yang tercatat tanpa keterangan bila karyawan sebenarnya hadir.' : '') + '</div>' +
+        (rows ? '<div class="table-wrap"><table class="table"><thead><tr><th>Tanggal</th><th>Status</th><th class="num">Masuk</th><th class="num">Pulang</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">Belum ada hari kerja di rentang ini.</div>')
+    });
+  }
+  function attEditModal(name, date) {
+    var d = date || S.attDate || today(), rec = name ? attOf(name, d) : null;
     openModal({
       title: name ? 'Koreksi presensi ' + esc(cap(name)) : 'Input presensi manual',
       body: '<form id="att-form"><div class="form-row"><div class="field"><label>Nama</label><select class="input" name="name"' + (name ? ' disabled' : '') + '>' +
@@ -2146,6 +2278,8 @@
         '<div class="field"><label>Jam pulang</label><input class="input" type="time" name="out" value="' + esc(rec ? t5(rec.out) : '') + '"></div></div>' +
         '<div class="form-row"><div class="field"><label>Lembur untuk apa <span class="muted">(opsional)</span></label><input class="input" name="otFor" value="' + esc(rec ? rec.otFor : '') + '"></div>' +
         '<div class="field"><label>Atas perintah</label><input class="input" name="otBy" value="' + esc(rec ? rec.otBy : '') + '"></div></div>' +
+        '<div class="field"><label class="row" style="gap:8px"><input type="checkbox" name="forgot" style="width:18px;height:18px"' + ((rec ? rec.forgot : true) ? ' checked' : '') + '><span>Karyawan lupa absen <span class="muted">(hadir, tetapi tidak presensi sendiri)</span></span></label>' +
+        '<div class="hint">Dihitung ke batas ' + attCfg().forgotLimit + '× per periode rekap. Sesudah itu tiap lupa absen kena denda Rp ' + fmtN(attCfg().forgotFine) + '. Jangan dicentang kalau ini hanya koreksi jam karena kesalahan sistem.</div></div>' +
         '<div class="field"><label>Catatan koreksi</label><input class="input" name="notes" value="' + esc(rec && rec.notes ? rec.notes : '') + '" placeholder="Misal: lupa presensi, sudah dikonfirmasi"></div></form>',
       foot: (rec ? '<button class="btn danger" data-act="del-att" data-name="' + esc(name) + '">' + icon('trash') + 'Hapus</button><span class="grow"></span>' : '') +
         '<button class="btn ghost" data-act="modal-close">Batal</button><button class="btn" data-act="save-att" data-name="' + esc(name || '') + '">Simpan</button>'
@@ -2164,7 +2298,7 @@
 
   function attRecapView() {
     var ym = S.recapMonth || today().slice(0, 7), c = attCfg();
-    var payMode = S.recapMode === 'pay' && !!(D().admin && D().admin.payroll);
+    var payMode = (S.recapMode || (payBasis() ? 'pay' : 'month')) === 'pay' && !!(D().admin && D().admin.payroll);
     var rec = payMode ? payRecap(ym) : recapFor(ym);
     var pos = {};
     D().employees.forEach(function (e) { pos[e.name] = e; });
@@ -2179,16 +2313,19 @@
         '<td class="num bold">' + fmtPct(r.rate) + '</td><td class="num">' + r.present + '</td><td class="num">' + r.onTime + '</td>' +
         '<td class="num' + (r.late ? ' down bold' : '') + '">' + r.late + (r.late ? '<div class="xs muted">' + durTxt(r.lateMin) + '</div>' : '') + '</td>' +
         '<td class="num">' + (r.footage || 0) + '</td>' +
+        '<td class="num' + (r.forgotOver ? ' down bold' : '') + '">' + (r.forgot || 0) + '<span class="xs muted"> / ' + c.forgotLimit + '</span>' + (r.forgotOver ? '<div class="xs">denda Rp ' + fmtN(r.forgotFines) + '</div>' : '') + '</td>' +
         '<td class="num">' + r.izin + ' / ' + r.sakit + ' / ' + r.cuti + '</td><td class="num' + (r.alpa ? ' down bold' : '') + '">' + r.alpa + '</td>' +
         '<td class="num">' + (r.overtimeMin ? durTxt(r.overtimeMin) : '—') + '</td><td class="num">' + r.early + '</td><td class="num">' + fmtPct(r.completion) + '</td>' +
-        '<td class="num bold' + (r.fines ? ' down' : '') + '">Rp ' + fmtN(r.fines) + '</td></tr>';
+        '<td class="num bold' + (r.fines ? ' down' : '') + '">Rp ' + fmtN(r.fines) + '</td>' +
+        '<td class="right"><button class="btn ghost sm" data-act="att-days" data-name="' + esc(r.name) + '" data-from="' + (r.period ? r.period.from : ym + '-01') + '" data-to="' + (r.period ? r.period.to : KPI.monthEnd(ym + '-01')) + '">' + icon(isAdmin() ? 'edit' : 'eye') + (isAdmin() ? 'Rincian & koreksi' : 'Rincian') + '</button></td></tr>';
     }).join('');
     return '<div class="row between wrap mb"><div class="small muted grow">' + (payMode ? 'Tiap orang dihitung pada periode gajiannya sendiri: dari tanggal gajian bulan lalu sampai sehari sebelum gajian. Juga tersimpan otomatis di sheet <b>REKAP ABSENSI GAJIAN</b>.' : 'Bahan evaluasi bulanan. Juga tersimpan otomatis di sheet <b>REKAP ABSENSI</b>.') + '</div>' +
       '<div class="row wrap">' + (D().admin && D().admin.payroll ? modeSeg(payMode ? 'pay' : 'month', 'recap-mode') : '') + (payMode ? payMonthSelect(ym, 'recap-month') : monthSelect(ym, 'recap-month')) + '</div></div>' +
       '<div class="grid grid-4 mb">' + miniStat('Total denda', 'Rp ' + fmtN(totFine), totLate + ' kali terlambat', totFine ? 'down' : '') +
       miniStat('Rata-rata kehadiran', fmtPct(list.filter(function (r) { return r.rate != null; }).reduce(function (s, r, i, a) { return s + r.rate / a.length; }, 0) || null), list.length + ' orang') +
       miniStat('Total lembur', durTxt(totOt), payMode ? 'periode gajian ini' : 'bulan ini') + miniStat('Perlu evaluasi', list.filter(function (r) { return r.late >= 3 || r.alpa >= 2; }).length, '≥3× terlambat / ≥2× alpa') + '</div>' +
-      '<div class="card pad-0"><div class="table-wrap"><table class="table"><thead><tr><th>Nama</th><th class="num">Skor</th><th class="num">Hadir</th><th class="num">Tepat</th><th class="num">Terlambat</th><th class="num" title="Hari datang siang dengan izin cari footage (tidak dihitung terlambat)">Cari footage</th><th class="num">Izin/Sakit/Cuti</th><th class="num">Alpa</th><th class="num">Lembur</th><th class="num">Pulang awal</th><th class="num" title="Rata-rata progres pekerjaan di laporan akhir">Tugas selesai</th><th class="num">Denda</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+      '<div class="card pad-0"><div class="table-wrap"><table class="table"><thead><tr><th>Nama</th><th class="num">Skor</th><th class="num">Hadir</th><th class="num">Tepat</th><th class="num">Terlambat</th><th class="num" title="Hari datang siang dengan izin cari footage (tidak dihitung terlambat)">Cari footage</th><th class="num" title="Presensi yang diinput manager karena karyawan lupa absen. Lewat batas = denda.">Lupa absen</th><th class="num">Izin/Sakit/Cuti</th><th class="num">Alpa</th><th class="num">Lembur</th><th class="num">Pulang awal</th><th class="num" title="Rata-rata progres pekerjaan di laporan akhir">Tugas selesai</th><th class="num">Denda</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+      '<p class="xs muted mt-sm">Lupa absen = presensi yang diinput manager karena karyawan hadir tetapi tidak presensi. ' + c.forgotLimit + '× per periode tanpa denda; sesudah itu Rp ' + fmtN(c.forgotFine) + ' per kejadian (sudah termasuk di kolom Denda).</p>' +
       '<p class="xs muted mt-sm">Terlambat = presensi masuk lewat jam ' + hm(c.workStart) + (c.lateGrace ? ' + toleransi ' + c.lateGrace + ' menit' : '') + '. Denda Rp ' + fmtN(c.lateFine) + ' per keterlambatan (batal bila izin terlambat disetujui). Alpa = hari kerja tanpa presensi & tanpa izin yang disetujui.</p>' +
       '<p class="xs muted">Cari footage = sudah menulis izin cari footage sebelum presensi masuk dan tiba paling lambat ' + hm(c.footageMax) + ' (tidak dihitung terlambat, tanpa denda).</p>';
   }
@@ -2455,7 +2592,7 @@
         '<td class="right">' + ed('<button class="btn ghost sm" data-act="edit-channel" data-key="' + esc(c.key) + '">' + icon('edit') + 'Ubah</button>') + '</td></tr>';
     }).join('');
     var noLink = d.channels.filter(function (c) { return !c.link; }).length;
-    return channelReqCard() + '<div class="row between mb wrap"><p class="small muted grow">' + d.channels.length + ' channel · ' + noLink + ' belum ada link. Views semua channel ber-link diperbarui otomatis tiap jam, termasuk channel yang baru ditambahkan.</p>' +
+    return channelReqCard() + dupChannelCard() + '<div class="row between mb wrap"><p class="small muted grow" style="min-width:260px">' + d.channels.length + ' channel · ' + noLink + ' belum ada link. Views semua channel ber-link diperbarui otomatis tiap jam, termasuk channel yang baru ditambahkan.</p>' +
       ed('<button class="btn ghost" data-act="chg-open" data-admin="1">' + icon('yt') + 'Tambah / lepas banyak channel</button> <button class="btn ghost" data-act="transfer-modal">' + icon('users') + 'Alihkan channel</button> <button class="btn" data-act="edit-channel" data-key="">' + icon('plus') + 'Tambah channel</button>') + '</div>' +
       '<div class="card pad-0"><div class="table-wrap"><table class="table"><thead><tr><th>Channel</th><th>Divisi</th><th>Karyawan</th><th>Target / mode KPI</th><th>YouTube</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }
@@ -2484,8 +2621,8 @@
   /** Pengaturan awal channel baru seseorang: meniru penugasannya yang sekarang. */
   function defaultAssign(name) {
     var best = null;
-    D().channels.forEach(function (c) { membersOf(c).forEach(function (m) { if (m.name === name && !best) best = m; }); });
-    if (!best) D().channels.forEach(function (c) { (c.pastMembers || []).forEach(function (m) { if (up(m.name) === name && !best) best = { label: m.label, mode: up(m.mode) === 'PROGRESS' ? 'PROGRESS' : 'COUNT', target: Number(m.target) || 0 }; }); });
+    D().channels.filter(function (c) { return !!c.link; }).forEach(function (c) { membersOf(c).forEach(function (m) { if (m.name === name && !best) best = m; }); });
+    if (!best) D().channels.filter(function (c) { return !!c.link; }).forEach(function (c) { (c.pastMembers || []).forEach(function (m) { if (up(m.name) === name && !best) best = { label: m.label, mode: up(m.mode) === 'PROGRESS' ? 'PROGRESS' : 'COUNT', target: Number(m.target) || 0 }; }); });
     best = best || { label: '', mode: 'COUNT', target: 1 };
     return { label: best.label || '', mode: best.mode === 'PROGRESS' ? 'PROGRESS' : 'COUNT', target: best.mode === 'PROGRESS' ? '' : Math.round((Number(best.target) || 0) * 100) / 100 };
   }
@@ -2561,15 +2698,15 @@
           (isAdmin() ? '<input class="input" data-f="name" translate="no" value="' + esc(r.title || linkName(r.link)) + '" aria-label="Nama channel">' : '<span class="bold" translate="no">' + esc(r.title || linkName(r.link)) + '</span>') +
           '<a class="xs ellipsis" translate="no" href="' + esc(r.link) + '" target="_blank" rel="noopener">' + esc(r.link) + '</a>' +
           (r.note ? '<span class="xs" style="color:var(--warning-text)">' + icon('alert').replace('<svg ', '<svg width="12" height="12" style="vertical-align:-2px" ') + ' <span translate="no">' + esc(r.note) + '</span></span>' : '') +
-          (isAdmin() ? '<div class="row wrap" style="gap:6px"><input class="input" data-f="label" style="width:150px" value="' + esc(r.label || def.label) + '" placeholder="Jenis video" aria-label="Jenis video">' +
+          (isAdmin() ? '<div class="row wrap" style="gap:6px"><input class="input" data-f="label" list="chreq-labels" style="width:170px" value="' + esc(r.label || def.label) + '" placeholder="Jenis pekerjaan" aria-label="Jenis pekerjaan">' +
             '<select class="input" data-f="mode" style="width:auto" aria-label="Cara hitung KPI"><option value="COUNT"' + (def.mode === 'COUNT' ? ' selected' : '') + '>Jumlah video</option><option value="PROGRESS"' + (def.mode === 'PROGRESS' ? ' selected' : '') + '>Progres proyek</option></select>' +
-            '<label class="row xs muted" style="gap:6px">Target / ' + periodWord() + ' <input class="input" data-f="target" type="number" min="0" max="1000" step="0.5" style="width:84px" value="' + esc(def.target === '' ? '' : def.target) + '"></label></div>' : '') +
+            '<label class="row xs muted" style="gap:6px">Target / ' + periodWord() + ' <input class="input" data-f="target" type="number" min="0" max="1000" step="0.5" style="width:84px" value="' + esc(jobTypeOf(r.label || def.label) ? jobTypeOf(r.label || def.label).target : (def.target === '' ? '' : def.target)) + '"></label></div>' : '') +
           '</div>' + when + '</div>';
       }).join('');
       return '<div class="chreq-group" data-emp="' + esc(n) + '"><div class="row between wrap" style="gap:8px"><div class="row">' + personAvatar(n, 'sm') + '<div class="col"><span class="bold">' + esc(cap(n)) + '</span><span class="xs muted">' + (nAdd ? nAdd + ' channel baru' : '') + (nAdd && nStop ? ' · ' : '') + (nStop ? nStop + ' dilepas' : '') + '</span></div></div>' +
         ed('<div class="row"><button class="btn danger sm" data-act="chreq-apply" data-reject="1">' + icon('x') + 'Tolak</button><button class="btn sm" data-act="chreq-apply">' + icon('check') + 'Setujui</button></div>') + '</div>' + items + '</div>';
     }).join('');
-    return '<div class="card mb" id="chreq-card"><div class="card-head"><h2 class="row">' + icon('yt') + 'Usulan perubahan channel</h2><span class="sub">' + pend.length + ' usulan dari ' + order.length + ' orang</span></div>' +
+    return '<datalist id="chreq-labels">' + jobLabelList().map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist><div class="card mb" id="chreq-card"><div class="card-head"><h2 class="row">' + icon('yt') + 'Usulan perubahan channel</h2><span class="sub">' + pend.length + ' usulan dari ' + order.length + ' orang</span></div>' +
       '<p class="small text-2 mb">Yang dicentang akan diterapkan: channel baru dibuat (nama dari YouTube) dan langsung masuk target orang itu mulai hari ini; channel yang dilepas tetap dihitung sampai kemarin dan barisnya tidak dihapus.</p>' + groups +
       (order.length > 1 ? ed('<div class="row mt" style="justify-content:flex-end"><button class="btn" data-act="chreq-apply" data-all="1">' + icon('check') + 'Setujui semua yang dicentang</button></div>') : '') + '</div>';
   }
@@ -2603,7 +2740,12 @@
         ? 'Fase sekarang: Shorts untuk mengejar ' + fmtN(gs) + ' subscriber' + (c.phaseDate ? ' (sejak ' + esc(fmtDate(c.phaseDate)) + ')' : '') + '. Pemegang channel membuat minimal ' + fmtN(shortsPerChannel()) + ' Shorts per hari untuk channel ini, publish maksimal ' + fmtN(shortsMax()) + ' Shorts per hari.'
         : 'Fase sekarang: long-form untuk mengejar ' + fmtN(gw) + ' jam tayang. Setelah tercapai, pemegang channel memindahkannya ke fase Shorts untuk mengejar ' + fmtN(gs) + ' subscriber.') + '</p>' +
       '<p class="xs muted mt-sm">Jam tayang diisi pemegang channel dari YouTube Studio (YouTube tidak membagikannya secara publik). Subscriber diperbarui otomatis.</p>' +
-      (canMilestone(c) ? '<div class="row wrap mt"><button class="btn' + (doneW && !isShorts(c) ? '' : ' ghost') + '" data-act="ms-open" data-key="' + esc(c.key) + '">' + icon('edit') + (doneW && !isShorts(c) ? 'Pindah ke fase Shorts' : 'Update jam tayang') + '</button></div>' : '') + '</div>';
+      (function () {
+        var pr = (isAdmin() || isViewer()) && D().milestoneProofs && D().milestoneProofs[c.key];
+        var b1 = canMilestone(c) ? '<button class="btn' + (doneW && !isShorts(c) ? '' : ' ghost') + '" data-act="ms-open" data-key="' + esc(c.key) + '">' + icon('edit') + (doneW && !isShorts(c) ? 'Pindah ke fase Shorts' : 'Update jam tayang') + '</button>' : '';
+        var b2 = pr ? '<button class="btn ghost" data-act="ms-proof" data-key="' + esc(c.key) + '">' + icon('eye') + 'Lihat bukti jam tayang</button>' : '';
+        return b1 || b2 ? '<div class="row wrap mt">' + b1 + b2 + '</div>' : '';
+      })() + '</div>';
   }
   function milestoneModal(key) {
     var c = channelByKey(key);
@@ -2620,14 +2762,15 @@
             (isAdmin() ? '<label class="row mt" style="gap:8px"><input type="checkbox" id="ms-long" style="width:18px;height:18px"><span class="small">Kembalikan ke fase long-form (target long-form sebelumnya dipulihkan)</span></label>' : '')
           : '<label class="row" style="gap:8px"><input type="checkbox" id="ms-shorts" style="width:18px;height:18px"><span class="bold">Pindah ke fase Shorts sekarang</span></label>' +
             '<div class="notice small mt-sm" id="ms-info">' + (who ? 'Langsung berlaku mulai hari ini: pekerjaan ' + esc(cap(who)) + ' di channel ini menjadi Shorts dengan target ' + fmtN(per) + ' Shorts per hari untuk channel ini' + (nShorts > 1 ? '. Total ' + nShorts + ' channel fase Shorts = ' + fmtN(per * nShorts) + ' Shorts per hari. ' : '. ') : '') +
-            'Publish maksimal ' + fmtN(shortsMax()) + ' Shorts per channel per hari. KPI hari-hari sebelumnya tidak berubah.</div>'),
+            'Publish maksimal ' + fmtN(shortsMax()) + ' Shorts per channel per hari. KPI hari-hari sebelumnya tidak berubah.</div>' +
+            '<div class="field mt" id="ms-proof-f" style="display:none"><label>Bukti: tangkapan layar jam tayang dari YouTube Studio' + (isAdmin() ? ' <span class="muted">(opsional untuk manager)</span>' : '') + '</label><input class="input" type="file" id="ms-proof" accept="image/*"><div class="hint">Harus terlihat nama channel dan angka jam tayangnya. Hanya manager & pimpinan yang bisa melihat gambar ini.</div></div>'),
       foot: '<button class="btn ghost" data-act="modal-close">Batal</button><button class="btn" data-act="ms-save" data-key="' + esc(c.key) + '">' + icon('check') + 'Simpan</button>',
       mount: function (m) {
         var wh = $('#ms-wh', m), cb = $('#ms-shorts', m);
         if (!cb) return;
-        function upd() { var okv = isAdmin() || Number(wh.value) >= gw; cb.disabled = !okv; if (!okv) cb.checked = false; cb.parentNode.style.opacity = okv ? 1 : .5; cb.parentNode.title = okv ? '' : I18N.tr('Bisa dipilih setelah jam tayang mencapai target.'); }
-        wh.addEventListener('input', upd); upd();
-        if (Number(wh.value) >= gw) cb.checked = true;
+        function upd() { var okv = isAdmin() || Number(wh.value) >= gw; cb.disabled = !okv; if (!okv) cb.checked = false; setTimeout(function () { var pf = $('#ms-proof-f', m); if (pf) pf.style.display = cb.checked ? '' : 'none'; }, 0); cb.parentNode.style.opacity = okv ? 1 : .5; cb.parentNode.title = okv ? '' : I18N.tr('Bisa dipilih setelah jam tayang mencapai target.'); }
+        wh.addEventListener('input', upd); cb.addEventListener('change', upd); upd();
+        if (Number(wh.value) >= gw) { cb.checked = true; upd(); }
       }
     });
   }
@@ -2639,6 +2782,47 @@
       fld('WATCH_HOURS_GOAL', 'Target jam tayang', 4000, 'Fase long-form selesai di angka ini.') + fld('SUBS_GOAL', 'Target subscriber', 1000, 'Dikejar pada fase Shorts.') +
       fld('SHORTS_PER_CHANNEL', 'Shorts per channel per hari', 4, 'Minimal dibuat untuk tiap channel fase Shorts (2 channel = 8). Berlaku pada perpindahan fase berikutnya.') + fld('SHORTS_PUBLISH_MAX', 'Maks. publish per channel per hari', 3, 'Ditampilkan sebagai aturan di form laporan.') + '</div>' +
       '<div class="field" style="max-width:260px"><label>Jam pengingat ganti hari (H-1, 0–23)</label><input class="input" type="number" min="0" max="23" name="SWAP_REMINDER_HOUR" value="' + esc(raw.SWAP_REMINDER_HOUR || 9) + '"></div></div>';
+  }
+
+  /* ---- 1.14.2: peringatan baris channel ganda ---- */
+  function linkKey(l) {
+    var s = String(l || '').replace(/[?#].*$/, '').replace(/\/+$/, ''); try { s = decodeURIComponent(s); } catch (e) { }
+    var m = s.match(/\/channel\/(UC[\w-]{20,})/); if (m) return 'id:' + m[1];
+    m = s.match(/\/@([^\/?#\s]+)/) || s.match(/\/c\/([^\/?#\s]+)/); if (m) return 'h:@' + m[1].toLowerCase();
+    m = s.match(/\/user\/([^\/?#\s]+)/); return m ? 'u:' + m[1].toLowerCase() : '';
+  }
+  /** Kelompok baris yang kemungkinan channel yang sama: nama sama, link sama, atau ID YouTube sama. */
+  function dupChannelGroups() {
+    var list = D().channels, groups = [], used = {};
+    function sig(c) { var y = ytOf(c), out = ['n:' + String(c.name || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim().toUpperCase()]; if (c.link && linkKey(c.link)) out.push(linkKey(c.link)); if (y && y.id) out.push('id:' + y.id); return out; }
+    list.forEach(function (c, i) {
+      if (used[c.key]) return;
+      var mine = sig(c), g = [c];
+      list.slice(i + 1).forEach(function (o) { if (!used[o.key] && sig(o).some(function (x) { return mine.indexOf(x) >= 0; })) { g.push(o); used[o.key] = 1; } });
+      if (g.length > 1) { used[c.key] = 1; groups.push(g); }
+    });
+    return groups;
+  }
+  function dupChannelCard() {
+    var groups = dupChannelGroups();
+    if (!groups.length) return '';
+    var nRep = function (c) { return D().reports.filter(function (r) { return r.channel === c.key; }).length; };
+    var html = groups.map(function (g) {
+      // baris utama = yang punya pembagian tugas / pemegang / link paling lengkap
+      var score = function (c) { return (c.members || []).length * 4 + c.employees.length * 2 + (c.link ? 1 : 0) + (nRep(c) ? 3 : 0); };
+      var keep = g.slice().sort(function (a, b) { return score(b) - score(a) || a.row - b.row; })[0];
+      return '<div class="chreq-group">' + g.map(function (c) {
+        var main = c === keep, extra = c.employees.filter(function (n) { return keep.employees.indexOf(n) < 0; }), reps = nRep(c);
+        var safe = !main && !extra.length && !reps;
+        return '<div class="chg-row">' + avatar(c, 'sm') + '<div class="col grow"><span class="bold ellipsis" translate="no">' + esc(c.name) + '</span>' +
+          '<span class="xs muted">Baris ' + c.row + ' · ' + (c.employees.length ? esc(c.employees.map(cap).join(', ')) : 'tanpa pemegang') + ' · ' + (c.link ? 'ada link' : 'tanpa link') + (reps ? ' · ' + reps + ' laporan' : '') + '</span></div>' +
+          (main ? '<span class="badge st-good">Baris utama</span>'
+            : safe ? ed('<button class="btn danger sm" data-act="dup-del" data-key="' + esc(c.key) + '">' + icon('trash') + 'Hapus baris ganda</button>')
+              : '<span class="badge st-warning" title="Pindahkan dulu pemegang / laporannya ke baris utama lewat Ubah, baru hapus baris ini.">' + (extra.length ? 'pemegang berbeda: ' + esc(extra.map(cap).join(', ')) : 'punya laporan') + '</span>') + '</div>';
+      }).join('') + '</div>';
+    }).join('');
+    return '<div class="card mb"><div class="card-head"><h2 class="row">' + icon('alert') + 'Baris channel ganda</h2><span class="sub">' + groups.length + ' channel</span></div>' +
+      '<p class="small text-2">Baris-baris ini kemungkinan channel yang sama (nama, link, atau ID YouTube sama), sehingga target orangnya terhitung dua kali. Biasanya terjadi karena channel yang sama juga diketik langsung di spreadsheet. Hapus baris gandanya; baris utama dan laporannya tidak berubah.</p>' + html + '</div>';
   }
 
   function channelModal(key) {
@@ -2666,7 +2850,7 @@
           var on = st.order.indexOf(n) >= 0;
           return '<label class="chip pick' + (on ? ' active' : '') + '"><input type="checkbox" value="' + esc(n) + '"' + (on ? ' checked' : '') + '>' + esc(cap(n)) + '</label>';
         }).join('') + '</div><div id="ch-team" class="mt-sm"></div><div class="hint" id="ch-team-sum"></div>' +
-        '<datalist id="label-list">' + JOB_LABELS.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
+        '<datalist id="label-list">' + jobLabelList().map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
         '<div class="form-row"><div class="field"><label>Indikator tugas</label><input class="input" name="indicator" value="' + esc(c.indicator) + '" list="task-list2"><datalist id="task-list2">' + TASKS.map(function (x) { return '<option value="' + x + '">'; }).join('') + '</datalist></div>' +
         '<div class="field"><label>Durasi minimal per video (menit)</label><input class="input" name="minDuration" type="number" min="0" step="1" value="' + esc(c.minDuration || '') + '" placeholder="kosong = tanpa batas"></div></div>' +
         '<div class="form-row"><div class="field"><label>Target views per bulan <span class="muted">(opsional)</span></label><input class="input" name="targetViews" inputmode="numeric" value="' + esc(c.targetViews ? fmtN(c.targetViews) : '') + '" placeholder="100.000"></div>' +
@@ -3205,13 +3389,14 @@
     openModal({
       title: (c ? esc(chTitle(c)) : 'Tambah ke channel') + ' · ' + esc(cap(name)),
       body: (c ? '' : '<div class="field"><label>Channel</label><select class="input" id="jm-ch">' + opts.map(function (x) { return '<option value="' + esc(x.key) + '">' + esc(chTitle(x)) + (x.employees.length ? ' — ' + esc(x.employees.map(cap).join(', ')) : '') + '</option>'; }).join('') + '</select></div>') +
-        '<div class="field"><label>Jenis video / pekerjaan</label><input class="input" id="jm-label" list="label-list3" value="' + esc(cur.label || '') + '" placeholder="Misal: Shorts" maxlength="60"><datalist id="label-list3">' + JOB_LABELS.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
+        '<div class="field"><label>Jenis video / pekerjaan</label><input class="input" id="jm-label" list="label-list3" value="' + esc(cur.label || '') + '" placeholder="Misal: Shorts" maxlength="60"><datalist id="label-list3">' + jobLabelList().map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
         '<div class="form-row"><div class="field"><label>Cara hitung KPI</label><select class="input" id="jm-mode"><option value="COUNT"' + (cur.mode === 'PROGRESS' ? '' : ' selected') + '>Jumlah video (pakai target)</option><option value="PROGRESS"' + (cur.mode === 'PROGRESS' ? ' selected' : '') + '>Progres proyek (long-form)</option></select></div>' +
         '<div class="field" id="jm-t-f"' + (cur.mode === 'PROGRESS' ? ' style="display:none"' : '') + '><label>Target per ' + periodWord() + '</label><input class="input" id="jm-target" type="number" min="0" max="1000" step="0.5" inputmode="decimal" value="' + esc(tv) + '"></div></div>' +
         '<div class="hint">Anggota lain di channel ini tidak berubah. TARGET channel dihitung ulang otomatis.</div>',
       foot: '<button class="btn ghost" data-act="modal-close">Batal</button><button class="btn" id="jm-ok">' + icon('check') + 'Simpan</button>',
       mount: function (m) {
         $('#jm-mode', m).onchange = function () { $('#jm-t-f', m).style.display = this.value === 'PROGRESS' ? 'none' : ''; };
+        $('#jm-label', m).onchange = function () { var jt = jobTypeOf(this.value); if (jt && $('#jm-mode', m).value !== 'PROGRESS') { $('#jm-target', m).value = jt.target; toast('Target diisi dari jenis pekerjaan "' + jt.name + '": ' + fmtN(jt.target) + ' / ' + periodWord()); } };
         $('#jm-ok', m).onclick = function () {
           var b = this; if (b.disabled) return;
           var c2 = c || channelByKey($('#jm-ch', m).value);
@@ -3335,7 +3520,7 @@
     });
   }
   function maybeAskAlerts() {
-    if (!S.data || $('#modal-host').innerHTML || document.querySelector('.comic-backdrop')) return;
+    if (!watchOn() || !S.data || $('#modal-host').innerHTML || document.querySelector('.comic-backdrop')) return;
     var a = myOpenAlerts().filter(function (x) { return !S._askedAlerts || !S._askedAlerts[x.id]; })[0];
     if (!a) return;
     (S._askedAlerts = S._askedAlerts || {})[a.id] = true;
@@ -3365,12 +3550,16 @@
       '<div class="field"><label>Nama tim / perusahaan</label><input class="input" name="COMPANY_NAME" value="' + esc(c.COMPANY_NAME || '') + '"></div>' +
       '<div class="field"><label>Hari kerja</label><div class="daycheck">' + dn.map(function (n, i) { return '<label><input type="checkbox" name="wd" value="' + (i + 1) + '"' + (wd.indexOf(i + 1) >= 0 ? ' checked' : '') + '><span>' + n + '</span></label>'; }).join('') + '</div></div>' +
       '<div class="field"><label>Arti kolom TARGET</label><select class="input" name="TARGET_PERIOD">' + [['DAILY', 'Target per hari'], ['WEEKLY', 'Target per minggu'], ['MONTHLY', 'Target per bulan']].map(function (o) { return '<option value="' + o[0] + '"' + (String(c.TARGET_PERIOD).toUpperCase() === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+      (c.EVAL_BASIS != null ? '<div class="field"><label>Periode penilaian KPI & absensi</label><select class="input" name="EVAL_BASIS"><option value="PAYDAY"' + (String(c.EVAL_BASIS).toUpperCase() !== 'MONTH' ? ' selected' : '') + '>Per periode gajian tiap orang</option><option value="MONTH"' + (String(c.EVAL_BASIS).toUpperCase() === 'MONTH' ? ' selected' : '') + '>Bulan kalender (tgl 1 s/d akhir bulan)</option></select>' +
+        '<div class="hint">Per periode gajian: tiap orang dinilai dari tanggal gajiannya bulan lalu sampai sehari sebelum gajian (tgl 10 → 10 s/d 9, tgl 23 → 23 s/d 22). Berlaku untuk skor KPI, konsistensi, rapor, rekap absensi, dan denda. Yang tanggal gajiannya belum diisi memakai bulan kalender.</div></div>' : '') +
       '<div class="form-row"><div class="field"><label>Bobot output (%)</label><input class="input" type="number" min="0" max="100" name="WEIGHT_OUTPUT" value="' + esc(c.WEIGHT_OUTPUT) + '"></div>' +
       '<div class="field"><label>Bobot disiplin (%)</label><input class="input" type="number" min="0" max="100" name="WEIGHT_DISCIPLINE" value="' + esc(c.WEIGHT_DISCIPLINE) + '"></div></div>' +
       (c.WEIGHT_OUTCOME != null ? '<div class="field"><label>Bobot hasil channel (%)</label><input class="input" type="number" min="0" max="100" name="WEIGHT_OUTCOME" value="' + esc(c.WEIGHT_OUTCOME) + '"><div class="hint">Pertumbuhan views & subscriber vs target bulanan (diatur per channel). 0 = tidak dipakai.</div></div>' : '') +
       (c.WEIGHT_CONSISTENCY != null ? '<div class="field"><label>Bobot konsistensi harian (%)</label><input class="input" type="number" min="0" max="100" name="WEIGHT_CONSISTENCY" value="' + esc(c.WEIGHT_CONSISTENCY) + '"><div class="hint">Hari capai target ÷ hari bertarget. Membedakan yang stabil setiap hari dari yang mengejar di akhir. 0 = tidak dipakai.</div></div>' : '') +
       '<div class="field"><label>Batas isi/ubah laporan mundur (hari)</label><input class="input" type="number" min="0" max="60" name="BACKDATE_DAYS" value="' + esc(c.BACKDATE_DAYS) + '"></div>' +
       sw('EMPLOYEE_SEE_ALL', 'Karyawan bisa melihat KPI & laporan rekan', 'Gaji tetap tersembunyi.') +
+      (c.WATCH_ENABLED != null ? sw('WATCH_ENABLED', 'Pantauan kerja', 'Pertanyaan otomatis "ada masalah?" untuk pekerjaan progres proyek. Dimatikan secara bawaan karena hanya menyentuh sedikit orang.') +
+        sw('REPORT_DETAIL_ENABLED', 'Isian generate & editing di laporan', 'Isian tambahan di form laporan & presensi pulang. Tidak memengaruhi skor. Dimatikan secara bawaan supaya form lebih ringkas.') : '') +
       (((D().admin && D().admin.configRaw) || {}).LOGIN_NAME_LIST != null ? (function () { var raw = D().admin.configRaw; return '<div class="field"><label class="row between"><span>Tampilkan daftar nama di halaman login</span><span class="switch"><input type="checkbox" name="LOGIN_NAME_LIST"' + (/^true$/i.test(String(raw.LOGIN_NAME_LIST)) ? ' checked' : '') + '><span></span></span></label><div class="hint">Lebih aman dimatikan: orang luar tidak bisa melihat daftar karyawan. Karyawan cukup mengetik namanya sekali, lalu perangkat mengingatnya.</div></div>'; })() : '') +
       sw('SYNC_CURRENT_RESULT', 'Isi otomatis kolom CURRENT RESULT di sheet', 'Diisi dari total laporan pada periode target berjalan.') +
       '</div><div class="card"><h2 class="mb">YouTube</h2>' +
@@ -3394,6 +3583,8 @@
           '<div class="field"><label>Jam pulang</label><input class="input" type="time" name="WORK_END" value="' + esc(c2.WORK_END) + '"></div>' +
           '<div class="field"><label>Batas tiba izin cari footage</label><input class="input" type="time" name="FOOTAGE_MAX_TIME" value="' + esc(c2.FOOTAGE_MAX_TIME || '11:00') + '"><div class="hint">Sudah menulis izin & tiba sebelum jam ini = tidak terlambat.</div></div>' +
           '<div class="field"><label>Toleransi terlambat (menit)</label><input class="input" type="number" min="0" max="120" name="LATE_GRACE_MIN" value="' + esc(c2.LATE_GRACE_MIN) + '"></div>' +
+          '<div class="field"><label>Batas lupa absen per periode</label><input class="input" type="number" min="0" max="31" name="FORGOT_LIMIT" value="' + esc(c2.FORGOT_LIMIT == null ? 3 : c2.FORGOT_LIMIT) + '"><div class="hint">Presensi yang diinput manager karena lupa absen. Sampai angka ini tanpa denda.</div></div>' +
+          '<div class="field"><label>Denda lupa absen sesudah batas (Rp)</label><input class="input" type="number" min="0" step="1000" name="FORGOT_FINE" value="' + esc(c2.FORGOT_FINE == null ? 10000 : c2.FORGOT_FINE) + '"></div>' +
           '<div class="field"><label>Denda per keterlambatan (Rp)</label><input class="input" type="number" min="0" step="1000" name="LATE_FINE" value="' + esc(c2.LATE_FINE) + '"></div>' +
           '<div class="field"><label>Nilai kehadiran saat terlambat (%)</label><input class="input" type="number" min="0" max="100" name="ATTENDANCE_LATE_SCORE" value="' + esc(c2.ATTENDANCE_LATE_SCORE) + '"></div>' +
           '<div class="field"><label>Bobot kehadiran di KPI (%)</label><input class="input" type="number" min="0" max="100" name="WEIGHT_ATTENDANCE" value="' + esc(c2.WEIGHT_ATTENDANCE) + '"></div>' +
@@ -3409,7 +3600,7 @@
           '<div class="field"><label>… atau &gt; … × rata-rata</label><input class="input" type="number" min="1.2" max="10" step="0.1" name="ALERT_HIGH_RATIO" value="' + esc(c3.ALERT_HIGH_RATIO || 2) + '"></div></div></div>' +
           '<div class="card danger-zone" style="grid-column:1/-1"><h2 class="mb row">' + icon('trash') + 'Hapus data uji coba</h2><p class="small text-2 mb">Menghapus laporan, absensi (beserta foto), izin, progres, dan pantauan <b>sebelum</b> tanggal di bawah. Data karyawan, channel, gaji, proyek, dan views tidak disentuh. Tidak bisa dibatalkan.</p>' +
           '<div class="row wrap"><input class="input" style="width:auto" type="date" id="purge-before" value="' + esc(c3.GO_LIVE_DATE || '') + '"><input class="input" style="width:180px" id="purge-confirm" placeholder="Ketik HAPUS"><button type="button" class="btn danger" data-act="purge-trial">' + icon('trash') + 'Hapus data uji coba</button></div></div>';
-      })() + geoConfigCard() + milestoneConfigCard() + remindConfigCard() + weeklyConfigCard() + backupConfigCard() +
+      })() + holidayConfigCard() + jobTypeConfigCard() + geoConfigCard() + milestoneConfigCard() + remindConfigCard() + weeklyConfigCard() + backupConfigCard() +
       '<div style="grid-column:1/-1" class="row"><button type="button" class="btn" data-act="save-config">' + icon('check') + 'Simpan pengaturan</button></div></form>';
   }
 
@@ -3518,16 +3709,80 @@
     'vid-sort': function (el) { S.vid.sort = el.dataset.v; render(); },
     'vid-kind': function (el) { S.vid.kind = el.dataset.v; render(); },
     'reload-yt': function () { toast('Memuat data YouTube…'); loadYT(); },
+    'rep-rev': function (el) { S.rep.rev = el.dataset.v; S.rep.sample = null; render(); },
+    'rep-show-rev': function () { S.rep.rev = 'rev'; S.rep.sample = null; },
+    'rep-sample-clear': function () { S.rep.sample = null; render(); },
+    'rep-sample': function () {
+      var who = S.rep.who || 'ALL', range = KPI.periodRange(S.rep.range, today());
+      var pool = D().reports.filter(function (r) { return !r.review && r.date >= range.from && r.date <= range.to && (who === 'ALL' || (who === 'ME' ? r.employee === S.user.name : r.employee === who)); });
+      // utamakan laporan yang punya link (bisa dibuka & dicek), lalu acak
+      pool = pool.map(function (r) { return [Math.random() + (String(r.links || '').trim() ? 0 : 1), r]; }).sort(function (a, b) { return a[0] - b[0]; }).slice(0, 5).map(function (x) { return x[1].id; });
+      if (!pool.length) return toast('Tidak ada laporan yang belum diperiksa pada rentang ini.');
+      S.rep.sample = pool; render();
+    },
+    'rev-ok': function (el) {
+      if (!backendOk('1.16.0', 'Server (Apps Script) belum versi 1.16.0. Deploy backend terbaru dulu.')) return;
+      el.disabled = true;
+      API.call('reviewReports', { items: [{ id: el.dataset.id, status: 'OK' }] }).then(function () {
+        var r = D().reports.filter(function (x) { return x.id === el.dataset.id; })[0];
+        if (r) { r.review = 'OK'; r.reviewNote = ''; r.reviewedBy = S.user.name; }
+        toast('Ditandai sudah diperiksa ✓'); render();
+      }).catch(function (e) { el.disabled = false; handleErr(e); });
+    },
+    'rev-revise': function (el) {
+      if (!backendOk('1.16.0', 'Server (Apps Script) belum versi 1.16.0. Deploy backend terbaru dulu.')) return;
+      var r = D().reports.filter(function (x) { return x.id === el.dataset.id; })[0];
+      if (!r) return;
+      var c = channelByKey(r.channel);
+      openModal({
+        title: 'Minta revisi laporan',
+        body: '<p class="small text-2 mb">' + esc(cap(r.employee)) + ' · ' + esc(c ? chTitle(c) : r.channel) + ' · ' + esc(fmtDate(r.date)) + ' · ' + fmtN(r.qty) + ' output</p>' +
+          '<div class="field"><label>Apa yang perlu direvisi</label><textarea class="input" id="rv-note" rows="3" placeholder="Misal: link tidak bisa dibuka; video ke-3 belum sesuai template; jumlah tidak cocok dengan isi folder"></textarea></div>' +
+          '<div class="notice small">Output laporan ini tidak dihitung KPI sampai ' + esc(cap(r.employee)) + ' memperbaikinya. Karyawan melihat catatan ini di Beranda dan di halaman Laporan.</div>',
+        foot: '<button class="btn ghost" data-act="modal-close">Batal</button><button class="btn" id="rv-send">' + icon('refresh') + 'Minta revisi</button>',
+        mount: function (m) {
+          $('#rv-send', m).onclick = function () {
+            var b = this, note = $('#rv-note', m).value.trim();
+            if (note.length < 3) return toast('Tulis apa yang perlu direvisi.', 'error');
+            b.disabled = true;
+            API.call('reviewReports', { items: [{ id: r.id, status: 'REVISI', note: note }] }).then(function () {
+              r.review = 'REVISI'; r.reviewNote = note; r.reviewedBy = S.user.name;
+              closeModal(); toast('Revisi diminta. Output laporan ini belum dihitung.'); render();
+            }).catch(function (e) { b.disabled = false; handleErr(e); });
+          };
+        }
+      });
+    },
+    'dup-del': function (el) {
+      var c = channelByKey(el.dataset.key);
+      if (!c) return;
+      confirmBox('Hapus baris ganda "' + c.name + '"?', 'Baris ' + c.row + ' dihapus dari CHANNEL REPORT. Baris utama channel ini tetap ada.', 'Hapus baris', true).then(function (ok) {
+        if (!ok) return;
+        el.disabled = true;
+        API.call('deleteChannel', { channel: { row: c.row, key: c.key } }).then(function () { toast('Baris ganda dihapus ✓'); loadData(); }).catch(function (e) { el.disabled = false; handleErr(e); });
+      });
+    },
     'ms-open': function (el) {
       if (!backendOk('1.14.0', 'Server (Apps Script) belum versi 1.14.0. Deploy backend terbaru dulu.')) return;
       milestoneModal(el.dataset.key);
+    },
+    'ms-proof': function (el) {
+      el.disabled = true;
+      API.call('getMilestoneProof', { key: el.dataset.key }).then(function (r) {
+        el.disabled = false;
+        openModal({ title: 'Bukti jam tayang', wide: true, body: '<p class="small text-2 mb">Dikirim ' + esc(cap(r.by || '')) + ' pada ' + esc(r.date ? fmtDate(r.date) : '-') + ' · jam tayang yang diisi: <b>' + esc(fmtN(Number(r.watchHours) || 0)) + '</b></p><img class="attach-full" src="data:' + esc(r.mime) + ';base64,' + r.data + '" alt="Tangkapan layar jam tayang YouTube Studio">' });
+      }).catch(function (e) { el.disabled = false; handleErr(e); });
     },
     'ms-save': function (el) {
       var whEl = $('#ms-wh'), toShorts = !!($('#ms-shorts') && $('#ms-shorts').checked), toLong = !!($('#ms-long') && $('#ms-long').checked);
       var wh = whEl ? String(whEl.value).trim() : '';
       if (wh === '' && !toShorts && !toLong) return toast('Isi jam tayang terbaru.', 'error');
+      var pfile = toShorts && $('#ms-proof') && $('#ms-proof').files ? $('#ms-proof').files[0] : null;
+      if (toShorts && !pfile && !isAdmin()) return toast('Lampirkan tangkapan layar jam tayang dari YouTube Studio sebagai bukti.', 'error');
       el.disabled = true; el.innerHTML = '<span class="spinner"></span> Menyimpan…';
-      API.call('setChannelMilestone', { key: el.dataset.key, watchHours: wh, toShorts: toShorts, toLongform: toLong }).then(function (r) {
+      (pfile ? compressImage(pfile) : Promise.resolve(null)).then(function (img) {
+        return API.call('setChannelMilestone', { key: el.dataset.key, watchHours: wh, toShorts: toShorts, toLongform: toLong, proof: img ? { mime: img.mime, data: img.data } : null });
+      }).then(function (r) {
         var c = channelByKey(el.dataset.key);
         if (c) { c.watchHours = r.watchHours; c.phase = r.phase || ''; }
         closeModal();
@@ -3606,6 +3861,20 @@
     'att-tab': function (el, ev) { if (ev) ev.preventDefault(); S.attTab = el.dataset.v; if (route().name !== 'attendance') go('attendance'); else render(); },
     'pf-type': function (el) { S.pf.type = el.dataset.v; if (S.pf.type !== 'SAKIT') S.pf.attachment = null; render(); },
     'pf-remove-file': function () { S.pf.attachment = null; render(); },
+    'hol-add': function () { (S.holRows = S.holRows || []).push({ date: '', name: '' }); render(); },
+    'hol-del': function (el) { if (S.holRows) { S.holRows.splice(+el.dataset.i, 1); render(); } },
+    'hol-fixed': function () {
+      var t = today(), end = KPI.addDays(t, 365), have = {}, n = 0;
+      S.holRows = S.holRows || [];
+      S.holRows.forEach(function (h) { have[h.date] = 1; });
+      [['01-01', 'Tahun Baru'], ['05-01', 'Hari Buruh'], ['06-01', 'Hari Lahir Pancasila'], ['08-17', 'Hari Kemerdekaan'], ['12-25', 'Natal']].forEach(function (x) {
+        [+t.slice(0, 4), +t.slice(0, 4) + 1].forEach(function (y) { var d = y + '-' + x[0]; if (d >= t && d <= end && !have[d]) { S.holRows.push({ date: d, name: x[1] }); have[d] = 1; n++; } });
+      });
+      S.holRows.sort(function (a, b) { return (a.date || '9') < (b.date || '9') ? -1 : 1; });
+      toast(n ? n + ' hari libur ditambahkan. Tekan Simpan pengaturan.' : 'Semua libur bertanggal tetap sudah ada di daftar.'); render();
+    },
+    'jt-add': function () { (S.jtRows = S.jtRows || []).push({ name: '', target: 1 }); render(); },
+    'jt-del': function (el) { if (S.jtRows) { S.jtRows.splice(+el.dataset.i, 1); render(); } },
     'pf-swap-add': function () { var f = S.pf; if (!f) return; f.swap = f.swap || []; if (f.swap.length >= 10) return; f.swap.push(nextOffDay(f.swap.length ? f.swap[f.swap.length - 1] : (f.to || f.from))); S.dirty = true; render(); },
     'pf-swap-del': function (el) { if (S.pf && S.pf.swap) { S.pf.swap.splice(+el.dataset.i, 1); render(); } },
     'att-mode': function (el) { S.attMode = el.dataset.v; S.attMonth = ''; render(); },
@@ -3652,7 +3921,8 @@
         }).catch(handleErr);
       });
     },
-    'edit-att': function (el) { attEditModal(el.dataset.name); },
+    'edit-att': function (el) { attEditModal(el.dataset.name, el.dataset.date); },
+    'att-days': function (el) { attDaysModal(el.dataset.name, el.dataset.from, el.dataset.to); },
     'save-att': function (el) {
       var f = formData($('#att-form'));
       var name = el.dataset.name || f.name;
@@ -3660,7 +3930,7 @@
       if (f.out && f.out < f.in) return toast('Jam pulang tidak boleh sebelum jam masuk.', 'error');
       if (f.otFor && !f.otBy) return toast('Isi lembur atas perintah siapa.', 'error');
       el.disabled = true;
-      API.call('setAttendance', { record: { name: name, date: f.date, in: f.in, out: f.out, otFor: f.otFor, otBy: f.otBy, notes: f.notes } }).then(function (r) {
+      API.call('setAttendance', { record: { name: name, date: f.date, in: f.in, out: f.out, otFor: f.otFor, otBy: f.otBy, notes: f.notes, forgot: !!f.forgot } }).then(function (r) {
         upsertAtt(r.record); closeModal(); toast('Presensi disimpan ✓'); render();
       }).catch(function (e) { el.disabled = false; handleErr(e); });
     },
@@ -3753,6 +4023,7 @@
         if (f.WORK_END <= f.WORK_START) return toast('Jam pulang harus sesudah jam masuk.', 'error');
         conf.WORK_START = f.WORK_START; conf.WORK_END = f.WORK_END; conf.LATE_GRACE_MIN = f.LATE_GRACE_MIN; conf.LATE_FINE = f.LATE_FINE;
         conf.ATTENDANCE_LATE_SCORE = f.ATTENDANCE_LATE_SCORE; conf.WEIGHT_ATTENDANCE = f.WEIGHT_ATTENDANCE; conf.ATTENDANCE_START = f.ATTENDANCE_START;
+        if (f.FORGOT_LIMIT !== undefined) { conf.FORGOT_LIMIT = f.FORGOT_LIMIT; conf.FORGOT_FINE = f.FORGOT_FINE; }
         if (f.FOOTAGE_MAX_TIME !== undefined) {
           if (!/^\d{2}:\d{2}$/.test(f.FOOTAGE_MAX_TIME) || f.FOOTAGE_MAX_TIME <= f.WORK_START) return toast('Batas cari footage harus sesudah jam masuk (contoh 11:00).', 'error');
           conf.FOOTAGE_MAX_TIME = f.FOOTAGE_MAX_TIME;
@@ -3760,6 +4031,19 @@
       }
       if (f.WEIGHT_OUTCOME !== undefined) conf.WEIGHT_OUTCOME = f.WEIGHT_OUTCOME;
       if (f.WEIGHT_CONSISTENCY !== undefined) conf.WEIGHT_CONSISTENCY = f.WEIGHT_CONSISTENCY;
+      if (f.EVAL_BASIS !== undefined) conf.EVAL_BASIS = f.EVAL_BASIS;
+      if (f.HOLIDAYS_ON !== undefined && S.holRows) {
+        var badH = S.holRows.filter(function (h) { return !/^\d{4}-\d{2}-\d{2}$/.test(h.date || ''); });
+        if (badH.length) return toast('Isi tanggal untuk setiap hari libur (atau hapus barisnya).', 'error');
+        conf.HOLIDAYS = S.holRows.map(function (h) { return h.date + ':' + String(h.name || '').replace(/[;:\n]/g, ' ').trim(); }).join('; ');
+      }
+      if (f.JOB_TYPES_ON !== undefined && S.jtRows) {
+        var badJ = S.jtRows.filter(function (j) { return !String(j.name || '').trim() || !(Number(j.target) >= 0); });
+        if (badJ.length) return toast('Isi nama & target untuk setiap jenis pekerjaan (atau hapus barisnya).', 'error');
+        conf.JOB_TYPES = S.jtRows.map(function (j) { return String(j.name).replace(/[;:\n]/g, ' ').trim() + ':' + Number(j.target); }).join('; ');
+      }
+      if (f.WATCH_ENABLED !== undefined) { conf.WATCH_ENABLED = f.WATCH_ENABLED ? 'TRUE' : 'FALSE'; conf.REPORT_DETAIL_ENABLED = f.REPORT_DETAIL_ENABLED ? 'TRUE' : 'FALSE'; }
+      S.holRows = null; S.jtRows = null;
       if (f.WATCH_HOURS_GOAL !== undefined) {
         if (!(+f.WATCH_HOURS_GOAL > 0 && +f.SUBS_GOAL > 0 && +f.SHORTS_PER_CHANNEL > 0 && +f.SHORTS_PUBLISH_MAX > 0)) return toast('Isi angka milestone & target Shorts (lebih dari 0).', 'error');
         conf.WATCH_HOURS_GOAL = f.WATCH_HOURS_GOAL; conf.SUBS_GOAL = f.SUBS_GOAL; conf.SHORTS_PER_CHANNEL = f.SHORTS_PER_CHANNEL; conf.SHORTS_PUBLISH_MAX = f.SHORTS_PUBLISH_MAX; conf.SWAP_REMINDER_HOUR = f.SWAP_REMINDER_HOUR;
@@ -4058,11 +4342,11 @@
     var st = S.rapor || (S.rapor = { month: raporDefaultMonth(), who: seeAll() ? 'ALL' : S.user.name });
     var priv = seeAll();
     var from = st.month + '-01', to = KPI.monthEnd(from);
-    var k = kpiRange(from, to);
+    var k = payBasis() ? kpiPay(0, st.month) : kpiRange(from, to);
     var people = priv ? raporPeople(k) : [S.user.name];
     var who = priv ? st.who : S.user.name;
     var list = who === 'ALL' ? people : [who];
-    var controls = '<div class="row wrap rapor-controls mb">' + monthSelect(st.month, 'rapor-month') +
+    var controls = '<div class="row wrap rapor-controls mb">' + (payBasis() ? payMonthSelect(st.month, 'rapor-month') : monthSelect(st.month, 'rapor-month')) +
       (priv ? '<select class="input" style="width:auto" data-change="rapor-who"><option value="ALL"' + (who === 'ALL' ? ' selected' : '') + '>Semua karyawan (' + people.length + ')</option>' +
         people.map(function (n) { return '<option value="' + esc(n) + '"' + (who === n ? ' selected' : '') + '>' + esc(cap(n)) + '</option>'; }).join('') + '</select>' : '') +
       '<button class="btn" data-act="rapor-print">' + icon('print') + 'Cetak / Simpan PDF</button></div>' +
@@ -4074,7 +4358,9 @@
     var from = ym + '-01', to = KPI.monthEnd(from), c = k.config;
     var e = k.list.filter(function (x) { return x.name === name; })[0] || null;
     var emp = D().employees.filter(function (x) { return x.name === name; })[0] || { name: name, position: 'STAFF' };
-    var a = recapFor(ym, [name]).map[name] || null;
+    var pr = !payBasis() ? null : e && e.from ? { from: e.from, to: e.to } : payDaysMap()[name] ? KPI.payPeriod(payDaysMap()[name], ym) : null;
+    if (pr) { from = pr.from; to = pr.to; }
+    var a = (pr ? recapRange(name, from, to) : recapFor(ym, [name]).map[name]) || null;
     var projs = projectsAll().filter(function (p) { return p.employee === name && p.created <= to && (p.status === 'ACTIVE' || !p.end || p.end >= from); });
     var alerts = (D().alerts || []).filter(function (x) { return x.employee === name && x.date >= from && x.date <= to; });
     var divs = e ? e.divisions : D().channels.filter(function (ch) { return ch.employees.indexOf(name) >= 0; }).map(function (ch) { return ch.division; }).filter(function (v, i, arr) { return arr.indexOf(v) === i; });
@@ -4096,7 +4382,7 @@
       }).join('') + '</tbody></table>' : '';
     var attHtml = a ? '<div class="rp-grid">' +
       [['Hari wajib hadir', a.workdays], ['Hadir', a.present], ['Tepat waktu', a.onTime], ['Terlambat', a.late + (a.late ? ' (' + durTxt(a.lateMin) + ')' : '')],
-        ['Terlambat (izin)', a.excusedLate], ['Cari footage (izin)', a.footage || 0], ['Izin / sakit / cuti', a.izin + ' / ' + a.sakit + ' / ' + a.cuti], ['Tanpa keterangan', a.alpa],
+        ['Terlambat (izin)', a.excusedLate], ['Cari footage (izin)', a.footage || 0], ['Lupa absen', (a.forgot || 0) + ' / ' + c.forgotLimit + (a.forgotOver ? ' (denda Rp ' + fmtN(a.forgotFines) + ')' : '')], ['Izin / sakit / cuti', a.izin + ' / ' + a.sakit + ' / ' + a.cuti], ['Tanpa keterangan', a.alpa],
         ['Lembur', durTxt(a.overtimeMin)], ['Pulang awal', a.early], ['Skor kehadiran', fmtPct(a.rate)], ['Rata-rata penyelesaian tugas', fmtPct(a.completion)],
         ['Denda keterlambatan', 'Rp ' + fmtN(a.fines)]].map(function (x) {
         return '<div class="rp-cell"><div class="xs muted">' + x[0] + '</div><div class="bold">' + x[1] + '</div></div>';
@@ -4112,13 +4398,14 @@
     var company = cfg().COMPANY_NAME || 'KPI Tracker';
     var trial = c.goLive && from < c.goLive;
     return '<section class="rapor-page">' +
-      '<div class="rp-head"><div><div class="xs muted">' + esc(company) + '</div><div class="rp-title">Rapor bulanan karyawan</div><div class="small">' + esc(monthLabel(ym)) + '</div></div>' +
+      '<div class="rp-head"><div><div class="xs muted">' + esc(company) + '</div><div class="rp-title">Rapor ' + (pr ? 'periode gajian' : 'bulanan') + ' karyawan</div><div class="small">' + esc(pr ? periodTxt(pr) + ' · gajian ' + fmtDate(KPI.addDays(pr.to, 1), { day: 'numeric', month: 'long', year: 'numeric' }) : monthLabel(ym)) + '</div></div>' +
       '<div class="rp-score"><div class="rp-score-v">' + (e && e.score != null ? e.score : '—') + '</div><div class="xs">Skor KPI</div><div class="rp-grade st-' + g.status + '">' + esc(g.label) + '</div></div></div>' +
       '<div class="rp-person"><div class="avatar">' + esc(initials(name)) + '</div><div><div class="bold" style="font-size:18px">' + esc(cap(name)) + '</div><div class="small muted">' +
       esc(POS[posOf(emp)] || 'Staff') + (divs.length ? ' · ' + divs.map(function (d2) { return esc((DIV[d2] || DIV.OTHER).label); }).join(', ') : '') + '</div></div>' +
       '<div class="grow"></div><div class="xs muted right">' + esc(fmtDate(from, { day: 'numeric', month: 'long' })) + ' – ' + esc(fmtDate(to, { day: 'numeric', month: 'long', year: 'numeric' })) + '<br>Dicetak ' + esc(fmtDate(today(), { day: 'numeric', month: 'long', year: 'numeric' })) + '</div></div>' +
       (trial ? '<div class="rp-note">Data sebelum ' + esc(fmtDate(c.goLive, { day: 'numeric', month: 'long', year: 'numeric' })) + ' adalah masa uji coba dan tidak dihitung.</div>' : '') +
       '<h3>1. KPI</h3>' + comp + chRows +
+      (function () { var vb = videosBy(name, from, to > today() ? today() : to); return vb.n ? '<p class="small" style="margin:6px 0"><b>Hasil video:</b> ' + vb.n + ' video terbit · total ' + fmtC(vb.views) + ' views · terbaik: <span translate="no">"' + esc(String(vb.list[0].v.t).slice(0, 70)) + '"</span> (' + fmtC(vb.list[0].v.v) + ' views)</p>' : ''; })() +
       raporWork(name, from, to) +
       '<h3>2. Kehadiran & denda</h3>' + attHtml +
       (projHtml ? '<h3>3. Proyek video</h3>' + projHtml : '') +
@@ -4169,6 +4456,37 @@
       '<div class="field"><label>Jam kirim (0–23)</label><input class="input" type="number" min="0" max="23" name="DAILY_DIGEST_HOUR" value="' + esc(raw.DAILY_DIGEST_HOUR || 18) + '"></div></div></div>' +
       '<div class="field"><label>Penerima ringkasan harian (pisahkan koma)</label><input class="input" name="DAILY_DIGEST_TO" value="' + esc(raw.DAILY_DIGEST_TO || '') + '" placeholder="arya@gmail.com, zul@gmail.com"><div class="hint">Saat ini terkirim ke: ' + esc((D().admin.dailyTo || []).join(', ') || '—') + '. Kosong = penerima pengingat gajian.</div></div>' +
       '<div class="row wrap"><button type="button" class="btn ghost" data-act="daily-test">' + icon('bell') + 'Kirim contoh ringkasan sekarang</button><span class="xs muted">Simpan pengaturan dulu bila penerima diubah. Email otomatis dikirim server sekitar jam yang dipilih (dicek tiap jam).</span></div></div>';
+  }
+  function holidayConfigCard() {
+    var raw = (D().admin && D().admin.configRaw) || {};
+    if (raw.HOLIDAYS == null) return '';
+    if (!S.holRows) S.holRows = KPI.parseHolidays(raw.HOLIDAYS);
+    var t = today();
+    var rows = S.holRows.map(function (h, i) {
+      return '<div class="row" style="margin-bottom:8px;gap:8px"><input class="input" type="date" style="width:170px" data-hol="' + i + '" data-k="date" value="' + esc(h.date) + '" aria-label="Tanggal libur"><input class="input grow" data-hol="' + i + '" data-k="name" value="' + esc(h.name) + '" placeholder="Keterangan, mis. Natal" maxlength="40" translate="no">' +
+        (h.date && h.date < t ? '<span class="xs muted nowrap">sudah lewat</span>' : '') + '<button type="button" class="btn ghost sm icon" data-act="hol-del" data-i="' + i + '" aria-label="Hapus">' + icon('x') + '</button></div>';
+    }).join('');
+    return '<div class="card" style="grid-column:1/-1"><input type="hidden" name="HOLIDAYS_ON" value="1"><h2 class="mb row">' + icon('calendar') + 'Kalender libur</h2>' +
+      '<p class="small text-2 mb">Tanggal merah dan libur kantor. Di tanggal ini tidak ada target, tidak dihitung alpa atau terlambat, dan tidak ada pengingat. Staff tetap bisa memakainya sebagai hari pengganti.</p>' +
+      (rows || '<div class="muted small mb">Belum ada hari libur.</div>') +
+      '<div class="row wrap"><button type="button" class="btn ghost sm" data-act="hol-add">' + icon('plus') + 'Tambah hari libur</button>' +
+      '<button type="button" class="btn ghost sm" data-act="hol-fixed">' + icon('calendar') + 'Tambah libur nasional bertanggal tetap (12 bulan)</button></div>' +
+      '<div class="hint mt-sm">Libur bertanggal tetap: 1 Jan, 1 Mei, 1 Jun, 17 Agu, 25 Des. Libur yang tanggalnya berubah tiap tahun (Idul Fitri, Nyepi, Imlek, cuti bersama, dll.) perlu ditambahkan sendiri sesuai keputusan pemerintah. Tekan <b>Simpan pengaturan</b> setelah mengubah.</div></div>';
+  }
+  /* ---- 1.16: jenis pekerjaan & target bawaan ---- */
+  function jobTypeConfigCard() {
+    var raw = (D().admin && D().admin.configRaw) || {};
+    if (raw.JOB_TYPES == null) return '';
+    if (!S.jtRows) S.jtRows = jobTypes();
+    var rows = S.jtRows.map(function (j, i) {
+      return '<div class="row" style="margin-bottom:8px;gap:8px"><input class="input grow" data-jt="' + i + '" data-k="name" value="' + esc(j.name) + '" placeholder="Nama jenis pekerjaan" maxlength="60" translate="no"><input class="input" type="number" min="0" max="1000" step="0.5" style="width:110px" data-jt="' + i + '" data-k="target" value="' + esc(j.target) + '" aria-label="Target per hari"><span class="xs muted nowrap">/ ' + periodWord() + '</span>' +
+        '<button type="button" class="btn ghost sm icon" data-act="jt-del" data-i="' + i + '" aria-label="Hapus">' + icon('x') + '</button></div>';
+    }).join('');
+    return '<div class="card" style="grid-column:1/-1"><input type="hidden" name="JOB_TYPES_ON" value="1"><h2 class="mb row">' + icon('report') + 'Jenis pekerjaan & target bawaan</h2>' +
+      '<p class="small text-2 mb">Saat menambah orang ke channel atau menyetujui channel baru, memilih jenis pekerjaan langsung mengisi targetnya. Jadi target tidak diketik bebas dan tidak tertukar antar-jenis pekerjaan (mis. target OLTI terbawa ke channel long-form).</p>' +
+      (rows || '<div class="muted small mb">Belum ada jenis pekerjaan.</div>') +
+      '<button type="button" class="btn ghost sm" data-act="jt-add">' + icon('plus') + 'Tambah jenis pekerjaan</button>' +
+      '<div class="hint mt-sm">Mengubah angka di sini tidak mengubah target yang sudah berjalan; hanya dipakai untuk penugasan berikutnya. Target fase Shorts diatur di kartu "Milestone channel & fase Shorts".</div></div>';
   }
   function weeklyConfigCard() {
     var raw = (D().admin && D().admin.configRaw) || {};
@@ -4344,6 +4662,10 @@
         if (el.dataset.f === 'channel' || el.dataset.f === 'date' || el.dataset.f === 'edit') render();
       }
       if (el.dataset.swap !== undefined && S.pf && S.pf.swap) { S.pf.swap[+el.dataset.swap] = el.value; S.dirty = true; }
+      if (el.dataset.hol !== undefined && S.holRows && S.holRows[+el.dataset.hol]) S.holRows[+el.dataset.hol][el.dataset.k] = el.value;
+      if (el.dataset.jt !== undefined && S.jtRows && S.jtRows[+el.dataset.jt]) S.jtRows[+el.dataset.jt][el.dataset.k] = el.value;
+      // 3) memilih jenis pekerjaan mengisi targetnya (persetujuan channel baru)
+      if (el.dataset.f === 'label' && el.closest && el.closest('.chreq-item')) { var jtc = jobTypeOf(el.value), tg = $('[data-f="target"]', el.closest('.chreq-item')); if (jtc && tg) tg.value = jtc.target; }
       if (el.dataset.pf && S.pf) {
         S.pf[el.dataset.pf] = el.value; S.dirty = true;
         if (el.dataset.pf === 'from' && S.pf.to < S.pf.from) { S.pf.to = S.pf.from; render(); }

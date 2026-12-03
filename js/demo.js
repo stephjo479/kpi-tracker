@@ -104,7 +104,7 @@ var Demo = (function () {
         BACKDATE_DAYS: '3', REPORT_DAYS_LOADED: '120', YT_SYNC_HOURS: '3', YT_MAX_VIDEOS: '50',
         REMINDER_DAYS_BEFORE: '5', REMINDER_EMAILS: '', REMINDER_HOUR: '8',
         WORK_START: '09:00', WORK_END: '17:00', LATE_GRACE_MIN: '0', LATE_FINE: '10000', FOOTAGE_MAX_TIME: '11:00', ATTENDANCE_LATE_SCORE: '50', WEIGHT_ATTENDANCE: '20',
-        ATTENDANCE_START: KPI.addDays(t, -30), WEIGHT_OUTCOME: '20', WEIGHT_CONSISTENCY: '20', WATCH_HOURS_GOAL: '4000', SUBS_GOAL: '1000', SHORTS_PER_CHANNEL: '4', SHORTS_PUBLISH_MAX: '3', SWAP_REMINDER_HOUR: '9', REPORT_REMINDER_ENABLED: 'TRUE', REPORT_REMINDER_HOUR: '16', DAILY_DIGEST_ENABLED: 'TRUE', DAILY_DIGEST_HOUR: '18', DAILY_DIGEST_TO: '', GEO_MODE: 'OFF', OFFICE_LAT: '', OFFICE_LNG: '', OFFICE_RADIUS_M: '150', GEO_MAX_ACCURACY_M: '1000',
+        ATTENDANCE_START: KPI.addDays(t, -30), WEIGHT_OUTCOME: '20', WEIGHT_CONSISTENCY: '20', HOLIDAYS: '', JOB_TYPES: 'Long-form:1; Shorts:4; OLTI (All-TTS Movie):30', WATCH_ENABLED: 'FALSE', REPORT_DETAIL_ENABLED: 'FALSE', EVAL_BASIS: 'PAYDAY', FORGOT_LIMIT: '3', FORGOT_FINE: '10000', WATCH_HOURS_GOAL: '4000', SUBS_GOAL: '1000', SHORTS_PER_CHANNEL: '4', SHORTS_PUBLISH_MAX: '3', SWAP_REMINDER_HOUR: '9', REPORT_REMINDER_ENABLED: 'TRUE', REPORT_REMINDER_HOUR: '16', DAILY_DIGEST_ENABLED: 'TRUE', DAILY_DIGEST_HOUR: '18', DAILY_DIGEST_TO: '', GEO_MODE: 'OFF', OFFICE_LAT: '', OFFICE_LNG: '', OFFICE_RADIUS_M: '150', GEO_MAX_ACCURACY_M: '1000',
         WEEKLY_REPORT_ENABLED: 'TRUE', WEEKLY_REPORT_TO: 'owner@contoh.com:id, bos@contoh.com:ko', WEEKLY_REPORT_DAY: '1', WEEKLY_REPORT_HOUR: '8', BACKUP_ENABLED: 'TRUE', BACKUP_KEEP: '8'
       },
       lastSync: Date.now() - 42 * 60 * 1000,
@@ -333,6 +333,8 @@ var Demo = (function () {
     out.alerts = [];
     out.channelRequests = (d.channelRequests || []).filter(function (r) { return admin || u.role === 'VIEWER' || r.employee === u.name; });
     out.payDay = (payrollItems().filter(function (x) { return x.category === 'GAJI' && x.name === u.name; })[0] || {}).day || 0;
+    out.payDays = {};
+    payrollItems().forEach(function (x) { if (x.category === 'GAJI' && x.day && (seeAll || x.name === u.name)) out.payDays[x.name] = x.day; });
     out.channelStats = channelStats(70);
     if (admin || u.role === 'VIEWER') out.admin = { employees: d.employees.map(function (e) { var o = Object.assign({}, e, { position: e.position || 'STAFF', login: !!e.pin }); if (!admin) delete o.pin; return o; }), spreadsheetUrl: '', configRaw: d.config, payroll: payrollItems(), reminderTo: admin ? ['owner@contoh.com'] : [], schedules: [], readOnly: !admin,
       backup: admin ? { last: d.lastBackup || null, folderUrl: '', keep: Number(d.config.BACKUP_KEEP) || 8, enabled: !/false/i.test(d.config.BACKUP_ENABLED), everyDays: 7 } : null,
@@ -590,6 +592,16 @@ var Demo = (function () {
     var d = load(); d.channelRequests = (d.channelRequests || []).filter(function (r) { return !(r.id === b.id && r.status === 'PENDING' && (r.employee === u.name || u.role === 'ADMIN')); }); save(); return { ok: true };
   };
   var ADMIN = {
+    reviewReports: function (b, u) {
+      var d = load(), n = 0;
+      (b.items || []).forEach(function (it) {
+        var r = d.reports.filter(function (x) { return x.id === it.id; })[0];
+        if (!r) return;
+        if (it.status === 'REVISI' && String(it.note || '').trim().length < 3) throw new Error('Tulis apa yang perlu direvisi.');
+        r.review = it.status === 'REVISI' ? 'REVISI' : it.status === 'OK' ? 'OK' : ''; r.reviewNote = it.status === 'REVISI' ? it.note : ''; r.reviewedBy = r.review ? u.name : ''; n++;
+      });
+      save(); return { ok: true, updated: n };
+    },
     reviewChannelRequests: function (b, u) {
       var d = load(), results = [], applied = 0;
       (b.items || []).slice().sort(function (x, y) { var k = function (i) { var r = (d.channelRequests || []).filter(function (q) { return q.id === i.id; })[0]; return r && r.kind === 'STOP' ? 0 : 1; }; return k(x) - k(y); }).forEach(function (it) {
@@ -688,7 +700,7 @@ var Demo = (function () {
       var d = load(), r = b.record || {}, list = d.attendance = d.attendance || [];
       var i = list.findIndex(function (a) { return a.name === r.name && a.date === r.date; });
       if (r.remove) { if (i >= 0) list.splice(i, 1); save(); return { ok: true }; }
-      var rec = { date: r.date, name: r.name, in: (r.in || '') + ':00', out: r.out ? r.out + ':00' : '', lateMin: Math.max(0, KPI.toMin(r.in) - 540), otMin: r.otFor && r.out ? Math.max(0, KPI.toMin(r.out) - 1020) : 0, otFor: r.otFor || '', otBy: r.otBy || '', early: '', notes: r.notes || 'Dikoreksi oleh ' + u.name, updatedBy: u.name };
+      var rec = { date: r.date, name: r.name, in: (r.in || '') + ':00', out: r.out ? r.out + ':00' : '', lateMin: Math.max(0, KPI.toMin(r.in) - 540), otMin: r.otFor && r.out ? Math.max(0, KPI.toMin(r.out) - 1020) : 0, otFor: r.otFor || '', otBy: r.otBy || '', early: '', forgot: !!r.forgot, notes: r.notes || 'Dikoreksi oleh ' + u.name, updatedBy: u.name };
       if (i >= 0) list[i] = rec; else list.push(rec);
       save(); return { ok: true, record: rec };
     },

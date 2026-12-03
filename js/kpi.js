@@ -18,6 +18,15 @@
  *   GANTI HARI (1.14) — izin tidak masuk yang DISETUJUI boleh punya tanggal ganti hari (p.swap = ['yyyy-mm-dd', ...]) di hari libur.
  *     Pada tanggal itu, orang tersebut diperlakukan seperti hari kerja biasa: target & laporan dihitung, wajib presensi,
  *     terlambat & denda berlaku, tidak hadir = alpa. Orang lain tidak terpengaruh.
+ *   HARI LIBUR (1.16) — CONFIG HOLIDAYS = "2026-12-25:Natal; 2027-01-01:Tahun Baru". Tanggal itu bukan hari kerja untuk semua
+ *     orang: tanpa target, tidak dihitung alpa / terlambat (kecuali dipakai seseorang sebagai hari pengganti).
+ *   PEMERIKSAAN LAPORAN (1.16) — laporan yang ditandai manager REVISI (r.review) tidak dihitung sebagai output sampai
+ *     diperbaiki karyawan; tetap dihitung sebagai "sudah lapor" untuk disiplin.
+ *   LUPA ABSEN (1.15) — presensi yang diinput admin karena karyawan lupa absen (rec.forgot). Dihitung per periode rekap:
+ *     sampai FORGOT_LIMIT kali (awal 3) tanpa denda; tiap kali sesudahnya kena FORGOT_FINE (awal = denda terlambat).
+ *     Hari itu sendiri tetap dinilai dari jam yang diinput (tepat waktu / terlambat).
+ *   PERIODE PENILAIAN PER ORANG (1.15) — computeGroups(opts, ranges): tiap orang boleh punya rentang tanggal sendiri
+ *     (periode gajiannya: dari tanggal gajian bulan lalu s/d sehari sebelum gajian). Rumus per orang tidak berubah.
  *   KONSISTENSI HARIAN (1.12) — hanya untuk pekerjaan yang dinilai dari JUMLAH per hari (channel COUNT & tugas khusus COUNT):
  *     Hari capai target = hari kerja yang jumlah laporannya >= target hari itu. Konsistensi = hari capai target ÷ hari bertarget.
  *     Hari ini yang belum capai target belum dihitung (masih berjalan). Hari izin/sakit/cuti tidak dihitung dan tidak memutus streak.
@@ -69,6 +78,17 @@ var KPI = (function () {
   function num(v, def) { var n = Number(v); return v === '' || v == null || !isFinite(n) ? def : n; }
   function pick(c, a, b, def) { return c[a] != null ? c[a] : (c[b] != null ? c[b] : def); }
 
+  /** "2026-12-25:Natal; 2027-01-01:Tahun Baru" (atau array) → [{ date, name }] urut tanggal */
+  function parseHolidays(v) {
+    var out = [], seen = {};
+    if (Array.isArray(v)) v = v.map(function (x) { return typeof x === 'string' ? x : (x && x.date ? x.date + ':' + (x.name || '') : ''); }).join(';');
+    String(v == null ? '' : v).split(/[;\n]+/).forEach(function (part) {
+      var m = part.match(/(\d{4}-\d{2}-\d{2})\s*[:=\-]?\s*(.*)$/);
+      if (!m || seen[m[1]]) return;
+      seen[m[1]] = 1; out.push({ date: m[1], name: m[2].trim() });
+    });
+    return out.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  }
   function normalizeConfig(c) {
     c = c || {};
     if (c._normalized) return c;
@@ -86,17 +106,20 @@ var KPI = (function () {
       lateGrace: num(pick(c, 'lateGrace', 'LATE_GRACE_MIN'), 0),
       lateScore: num(pick(c, 'lateScore', 'ATTENDANCE_LATE_SCORE'), 50) / 100,
       lateFine: num(pick(c, 'lateFine', 'LATE_FINE'), 10000),
+      forgotLimit: Math.max(0, num(pick(c, 'forgotLimit', 'FORGOT_LIMIT'), 3)),
+      forgotFine: num(pick(c, 'forgotFine', 'FORGOT_FINE'), num(pick(c, 'lateFine', 'LATE_FINE'), 10000)),
       footageMax: toMin(pick(c, 'footageMax', 'FOOTAGE_MAX_TIME', '11:00')) != null ? toMin(pick(c, 'footageMax', 'FOOTAGE_MAX_TIME', '11:00')) : 660,
       attendanceStart: String(pick(c, 'attendanceStart', 'ATTENDANCE_START', '') || '').slice(0, 10),
       goLive: String(pick(c, 'goLive', 'GO_LIVE_DATE', '') || '').slice(0, 10),
       longformDays: num(pick(c, 'longformDays', 'LONGFORM_DAYS'), 3),
       shortsDays: num(pick(c, 'shortsDays', 'SHORTS_DAYS'), 1),
       weightOutcome: num(pick(c, 'weightOutcome', 'WEIGHT_OUTCOME'), 0),
-      weightConsistency: num(pick(c, 'weightConsistency', 'WEIGHT_CONSISTENCY'), 0)
+      weightConsistency: num(pick(c, 'weightConsistency', 'WEIGHT_CONSISTENCY'), 0),
+      holidays: (function () { var o = {}; parseHolidays(c.holidays || c.HOLIDAYS).forEach(function (h) { o[h.date] = h.name || 'Libur'; }); return o; })()
     };
   }
 
-  function isWorkday(d, cfg) { return cfg.workDays.indexOf(dow(d)) >= 0; }
+  function isWorkday(d, cfg) { return cfg.workDays.indexOf(dow(d)) >= 0 && !(cfg.holidays && cfg.holidays[d]); }
   function workdays(from, to, cfg) { var n = 0; if (from > to) return 0; eachDay(from, to, function (d) { if (isWorkday(d, cfg)) n++; }); return n; }
 
   /** Target kolom TARGET di sheet diubah menjadi target per hari kerja. */
@@ -224,7 +247,7 @@ var KPI = (function () {
     var people = opts.names ? opts.names.map(up) : (opts.employees || []).filter(mustAttend).map(function (e) { return up(e.name); });
     var out = {};
     people.forEach(function (n) {
-      var r = { name: n, workdays: 0, present: 0, onTime: 0, late: 0, excusedLate: 0, footage: 0, swapDays: 0, lateMin: 0, izin: 0, sakit: 0, cuti: 0,
+      var r = { name: n, workdays: 0, present: 0, onTime: 0, late: 0, excusedLate: 0, footage: 0, swapDays: 0, forgot: 0, forgotOver: 0, forgotFines: 0, lateMin: 0, izin: 0, sakit: 0, cuti: 0,
         alpa: 0, overtimeMin: 0, overtimeDays: 0, early: 0, noCheckout: 0, fines: 0, rate: null, days: {},
         reports: 0, completionSum: 0, completion: null };
       var a = A[n] || {}, p = P[n] || { excused: {}, lateOk: {}, footage: {}, swap: {} };
@@ -233,6 +256,7 @@ var KPI = (function () {
         var work = isWorkday(d, cfg) || swapDay, rec = a[d], ex = p.excused[d];
         if (swapDay && !ex && (d < today || (rec && rec.in))) r.swapDays++;
         if (rec && (Number(rec.otMin) || 0) > 0) { r.overtimeMin += Number(rec.otMin) || 0; r.overtimeDays++; }
+        if (rec && rec.in && rec.forgot) r.forgot++;
         if (rec && rec.completion !== '' && rec.completion != null && isFinite(Number(rec.completion))) { r.reports++; r.completionSum += Number(rec.completion); }
         if (!work) { if (rec && rec.in) r.days[d] = 'LIBUR_MASUK'; return; }
         if (ex) { r.days[d] = ex; if (ex === 'SAKIT') r.sakit++; else if (ex === 'CUTI') r.cuti++; else r.izin++; return; }
@@ -247,6 +271,9 @@ var KPI = (function () {
           if (!rec.out && d < today) r.noCheckout++;
         } else if (d < today) { r.workdays++; r.alpa++; r.days[d] = 'ALPA'; }
       });
+      r.forgotOver = Math.max(0, r.forgot - cfg.forgotLimit);
+      r.forgotFines = r.forgotOver * cfg.forgotFine;
+      r.fines += r.forgotFines;
       var n2 = r.onTime + r.footage + r.excusedLate + r.late + r.alpa;
       r.rate = n2 ? (r.onTime + r.footage + r.excusedLate + r.late * cfg.lateScore) / n2 : null;
       r.completion = r.reports ? r.completionSum / r.reports / 100 : null;
@@ -465,7 +492,7 @@ var KPI = (function () {
     (opts.reports || []).forEach(function (r) {
       if (!r.date || r.date < from || r.date > effTo) return;
       var e = emp(r.employee); if (!e) return;
-      var q = Number(r.qty) || 0;
+      var q = up(r.review) === 'REVISI' ? 0 : Number(r.qty) || 0; // 1.16: laporan yang diminta revisi belum dihitung
       e.reportDays[r.date] = true;
       if (isProgFor(e.name, r.channel)) return; // pekerjaan long-form dinilai dari progres proyek, bukan jumlah
       e.actual += q;
@@ -610,9 +637,63 @@ var KPI = (function () {
     return { from: from, to: to, effTo: effTo, config: cfg, list: list, summary: summary };
   }
 
+  /**
+   * KPI dengan rentang tanggal per orang. ranges = { NAMA: { from, to } }; yang tidak tercantum memakai opts.from / opts.to.
+   * Tiap orang mendapat e.from / e.to / e.effTo (rentang penilaiannya). Peringkat = skor dari rentang masing-masing.
+   */
+  function computeGroups(opts, ranges) {
+    ranges = ranges || {};
+    var defKey = opts.from + '|' + opts.to, groups = {}, of = {};
+    groups[defKey] = { from: opts.from, to: opts.to };
+    (opts.employees || []).forEach(function (e) {
+      var n = up(e.name), r = ranges[n];
+      if (!r || !r.from || !r.to) return;
+      var k = r.from + '|' + r.to;
+      groups[k] = { from: r.from, to: r.to }; of[n] = k;
+    });
+    var list = [], def = null, lo = opts.from, hi = opts.to, effHi = '';
+    Object.keys(groups).forEach(function (k) {
+      var o = {}; Object.keys(opts).forEach(function (x) { o[x] = opts[x]; });
+      o.from = groups[k].from; o.to = groups[k].to;
+      var res = compute(o);
+      if (k === defKey) def = res;
+      res.list.forEach(function (e) {
+        if ((of[e.name] || defKey) !== k) return;
+        e.from = res.from; e.to = res.to; e.effTo = res.effTo;
+        list.push(e);
+        if (res.from < lo) lo = res.from; if (res.to > hi) hi = res.to; if (res.effTo > effHi) effHi = res.effTo;
+      });
+    });
+    list.sort(function (a, b) {
+      var sa = a.score == null ? -1 : a.score, sb = b.score == null ? -1 : b.score;
+      return sb - sa || (b.achievement || 0) - (a.achievement || 0) || a.name.localeCompare(b.name);
+    });
+    function avg(key) { var l = list.filter(function (e) { return e[key] != null; }); return l.length ? l.reduce(function (s2, e) { return s2 + e[key]; }, 0) / l.length : null; }
+    var scored = list.filter(function (e) { return e.score != null; }), tT = 0, tA = 0;
+    list.forEach(function (e) { if (e.unit) return; tT += e.target; tA += e.actual; });
+    return { from: lo, to: hi, effTo: effHi || def.effTo, config: def.config, list: list, grouped: true, summary: {
+      employees: list.length, avgScore: scored.length ? Math.round(scored.reduce(function (s2, e) { return s2 + e.score; }, 0) / scored.length) : null,
+      target: Math.round(tT * 100) / 100, actual: tA, achievement: tT > 0 ? tA / tT : null,
+      avgDiscipline: scored.length ? scored.reduce(function (s2, e) { return s2 + (e.discipline || 0); }, 0) / scored.length : null,
+      avgAttendance: avg('attendance'), avgOutcome: avg('outcome'), avgConsistency: avg('consistency'),
+      workdays: def.summary.workdays, days: def.summary.days } };
+  }
+  /** Rentang periode gajian tiap orang. payDays = { NAMA: tanggal }; offset 0 = periode berjalan, -1 = periode lalu; ym = paksa bulan gajian. */
+  function payRanges(payDays, today, offset, ym) {
+    var out = {};
+    Object.keys(payDays || {}).forEach(function (n) {
+      var day = Number(payDays[n]);
+      if (!(day >= 1 && day <= 31)) return;
+      var m = ym || payMonthOf(day, today);
+      for (var i = 0; i > (offset || 0); i--) m = addDays(m + '-01', -1).slice(0, 7);
+      out[up(n)] = payPeriod(day, m);
+    });
+    return out;
+  }
+
   return {
-    compute: compute, attendanceRecap: attendanceRecap, periodRange: periodRange, grade: grade, dailyTarget: dailyTarget,
-    swapDates: swapDates, isWorkFor: function (d, cfg, p) { return isWorkday(d, cfg) || !!(p && p.swap && p.swap[d]); },
+    compute: compute, computeGroups: computeGroups, payRanges: payRanges, attendanceRecap: attendanceRecap, periodRange: periodRange, grade: grade, dailyTarget: dailyTarget,
+    swapDates: swapDates, parseHolidays: parseHolidays, isWorkFor: function (d, cfg, p) { return isWorkday(d, cfg) || !!(p && p.swap && p.swap[d]); },
     isLeader: isLeader, mustAttend: mustAttend, toMin: toMin, lateMinutes: lateMinutes, arrival: arrival, permIndex: permIndex,
     normalizeConfig: normalizeConfig, addDays: addDays, dow: dow, workdays: workdays, channelGrowth: channelGrowth, channelOutcome: channelOutcome, channelMembers: channelMembers,
     isWorkday: isWorkday, monthStart: monthStart, monthEnd: monthEnd, eachDay: eachDay,

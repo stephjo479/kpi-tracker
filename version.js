@@ -3,9 +3,15 @@
  * Setiap kali kamu mengubah file aplikasi (html/css/js), naikkan APP_VERSION
  * dan tulis catatannya. Perangkat karyawan akan melihat tombol "Perbarui".
  */
-var APP_VERSION = '1.14.1';
-var APP_RELEASE_DATE = '2026-12-03';
+var APP_VERSION = '1.16.0';
+var APP_RELEASE_DATE = '2026-12-04';
 var APP_RELEASE_NOTES = [
+  'Presensi pulang lebih mudah: di tiap pekerjaan sekarang ada kolom "Jumlah selesai". Isi angkanya di situ dan Output untuk KPI terisi otomatis. Isian generate & editing disembunyikan supaya form lebih ringkas.',
+  'Pemeriksaan laporan: manager memeriksa sebagian laporan. Kalau ada yang diminta revisi, kamu melihat catatannya di Beranda; output laporan itu belum dihitung KPI sampai kamu memperbaikinya. Tempel link video di laporan supaya mudah diperiksa dan hasil videomu tercatat atas namamu.',
+  'Kalender libur: tanggal merah tidak lagi dihitung hari kerja (tanpa target, tidak tercatat alpa). Pindah ke fase Shorts sekarang wajib melampirkan tangkapan layar jam tayang dari YouTube Studio.',
+  'Presensi pulang: bagian "Output untuk KPI" sekarang WAJIB diisi untuk setiap channel / pekerjaan yang kamu pegang (isi 0 kalau memang belum ada yang selesai). Hanya angka di bagian itu yang masuk KPI; angka yang ditulis di teks to-do tidak dihitung.',
+  'Periode penilaian mengikuti tanggal gajianmu: skor KPI, konsistensi, rekap absensi, denda, dan rapor dihitung dari tanggal gajian bulan lalu sampai sehari sebelum gajian (gajian tgl 10 → 10 s/d 9; tgl 23 → 23 s/d 22).',
+  'Lupa absen: kalau kamu hadir tetapi lupa presensi, minta manager mengisinya. Maksimal 3× per periode tanpa denda; sesudah itu tiap lupa absen kena denda Rp 10.000.',
   'Milestone channel: di halaman tiap channel ada kartu "Milestone monetisasi" (jam tayang menuju 4.000 jam dan subscriber menuju 1.000). Isi jam tayang terbaru dari YouTube Studio lewat tombol "Update jam tayang".',
   'Fase Shorts: kalau channel yang kamu pegang sudah 4.000 jam tayang, pindahkan sendiri ke fase Shorts dari kartu itu. Langsung berlaku: target long-form di channel itu berhenti dan diganti minimal 4 Shorts per hari untuk channel itu (2 channel fase Shorts = 8, 3 channel = 12). Publish maksimal 3 Shorts per channel per hari.',
   'Ganti hari: saat mengajukan "Izin tidak masuk", kamu bisa mengisi tanggal ganti hari di hari libur (mis. Sabtu). Setelah disetujui, di tanggal itu berlaku seperti hari kerja biasa (presensi, laporan, target, denda terlambat), dan aplikasi mengingatkanmu sehari sebelumnya.',

@@ -1861,4 +1861,121 @@ I18N.patterns([
   ['Tanggal ganti hari harus hari libur (bukan hari kerja biasa): {0}', 'Replacement dates must be days off (not regular workdays): {0}', '대체 근무일은 휴일이어야 합니다 (일반 근무일 불가): {0}']
 ]);
 
+/* ---------- 1.14.2: baris channel ganda ---------- */
+I18N.add({
+  'Baris channel ganda': ['Duplicate channel rows', '중복 채널 행'],
+  'Baris utama': ['Main row', '기본 행'],
+  'Hapus baris ganda': ['Delete duplicate row', '중복 행 삭제'],
+  'Hapus baris': ['Delete row', '행 삭제'],
+  'tanpa pemegang': ['no holder', '담당자 없음'],
+  'ada link': ['has link', '링크 있음'],
+  'tanpa link': ['no link', '링크 없음'],
+  'punya laporan': ['has reports', '보고 있음'],
+  'Baris ganda dihapus ✓': ['Duplicate row deleted ✓', '중복 행 삭제됨 ✓'],
+  'Pindahkan dulu pemegang / laporannya ke baris utama lewat Ubah, baru hapus baris ini.': ['Move its holders / reports to the main row via Edit first, then delete this row.', '먼저 수정에서 담당자 / 보고를 기본 행으로 옮긴 뒤 이 행을 삭제하세요.'],
+  'Baris-baris ini kemungkinan channel yang sama (nama, link, atau ID YouTube sama), sehingga target orangnya terhitung dua kali. Biasanya terjadi karena channel yang sama juga diketik langsung di spreadsheet. Hapus baris gandanya; baris utama dan laporannya tidak berubah.': ['These rows are probably the same channel (same name, link or YouTube ID), so the person’s target is counted twice. This usually happens when the same channel was also typed directly into the spreadsheet. Delete the duplicate row; the main row and its reports stay unchanged.', '이 행들은 같은 채널일 가능성이 높아(이름, 링크 또는 YouTube ID 동일) 담당자의 목표가 두 번 계산됩니다. 보통 같은 채널을 스프레드시트에 직접 입력했을 때 발생합니다. 중복 행을 삭제하세요. 기본 행과 보고는 그대로 유지됩니다.']
+});
+I18N.patterns([
+  ['Baris {#0}', 'Row {0}', '{0}행'],
+  ['{#0} laporan', '{0} reports', '보고 {0}건'],
+  ['pemegang berbeda: {0}', 'different holder: {0}', '다른 담당자: {0}'],
+  ['Baris {#0} dihapus dari CHANNEL REPORT. Baris utama channel ini tetap ada.', 'Row {0} is deleted from CHANNEL REPORT. The main row of this channel stays.', '{0}행이 CHANNEL REPORT에서 삭제됩니다. 이 채널의 기본 행은 유지됩니다.']
+]);
+
+/* ---------- 1.15: output wajib, lupa absen, periode gajian ---------- */
+I18N.add({
+  'Wajib diisi untuk setiap channel': ['Required for every channel', '모든 채널에 필수 입력'],
+  ': jumlah yang selesai hari ini. Hanya angka di sini yang masuk KPI — angka yang ditulis di teks to-do tidak dihitung. Isi 0 jika memang tidak ada yang selesai.': [': the number finished today. Only the numbers here count toward KPI — numbers written in the to-do text are not counted. Enter 0 if nothing was finished.', ': 오늘 완료한 수량. 여기에 입력한 숫자만 KPI에 반영됩니다 — 할 일 텍스트에 적은 숫자는 계산되지 않습니다. 완료한 것이 없으면 0을 입력하세요.'],
+  'Jumlah selesai': ['Number finished', '완료 수량'],
+  'Lupa absen': ['Forgot to check in', '출근 체크 누락'],
+  'Isi presensi': ['Fill in attendance', '출근 기록 입력'],
+  'Koreksi': ['Correct', '수정'],
+  'Rincian & koreksi': ['Details & corrections', '상세 및 수정'],
+  'Rincian': ['Details', '상세'],
+  'masih dalam batas': ['within the limit', '한도 내'],
+  'Karyawan lupa absen': ['Employee forgot to check in', '직원이 출근 체크를 누락함'],
+  '(hadir, tetapi tidak presensi sendiri)': ['(present, but did not check in themselves)', '(출근했지만 본인이 체크하지 않음)'],
+  'Batas lupa absen per periode': ['Forgotten check-ins allowed per period', '기간당 허용 누락 횟수'],
+  'Presensi yang diinput manager karena lupa absen. Sampai angka ini tanpa denda.': ['Attendance entered by a manager because of a forgotten check-in. No fine up to this number.', '출근 체크 누락으로 매니저가 입력한 기록. 이 횟수까지는 벌금이 없습니다.'],
+  'Denda lupa absen sesudah batas (Rp)': ['Fine per forgotten check-in beyond the limit (Rp)', '한도 초과 누락 1회당 벌금 (Rp)'],
+  'Presensi yang diinput manager karena karyawan lupa absen. Lewat batas = denda.': ['Attendance entered by a manager because the employee forgot to check in. Beyond the limit = fine.', '직원이 출근 체크를 누락해 매니저가 입력한 기록. 한도 초과 시 벌금.'],
+  'Belum ada hari kerja di rentang ini.': ['No workdays in this range yet.', '이 기간에는 아직 근무일이 없습니다.'],
+  'Periode gajian ini': ['This pay period', '이번 급여 기간'],
+  'Periode gajian lalu': ['Last pay period', '지난 급여 기간'],
+  'tiap orang pada periode gajiannya': ['each person over their own pay period', '각자 본인의 급여 기간 기준'],
+  'Periode penilaian KPI & absensi': ['KPI & attendance evaluation period', 'KPI 및 근태 평가 기간'],
+  'Per periode gajian tiap orang': ['Per each person’s pay period', '각자의 급여 기간 기준'],
+  'Bulan kalender (tgl 1 s/d akhir bulan)': ['Calendar month (1st to month end)', '달력 기준 월 (1일~말일)'],
+  'Per periode gajian: tiap orang dinilai dari tanggal gajiannya bulan lalu sampai sehari sebelum gajian (tgl 10 → 10 s/d 9, tgl 23 → 23 s/d 22). Berlaku untuk skor KPI, konsistensi, rapor, rekap absensi, dan denda. Yang tanggal gajiannya belum diisi memakai bulan kalender.': ['Per pay period: each person is evaluated from last month’s pay date to the day before payday (10th → 10th to 9th, 23rd → 23rd to 22nd). Applies to KPI score, consistency, report card, attendance recap and fines. People without a pay date use the calendar month.', '급여 기간 기준: 각자 지난달 급여일부터 이번 급여일 전날까지 평가합니다 (10일 → 10일~9일, 23일 → 23일~22일). KPI 점수, 꾸준함, 평가표, 근태 요약, 벌금에 적용됩니다. 급여일이 없는 직원은 달력 기준 월을 사용합니다.'],
+  "Presensi pulang: bagian \"Output untuk KPI\" sekarang WAJIB diisi untuk setiap channel / pekerjaan yang kamu pegang (isi 0 kalau memang belum ada yang selesai). Hanya angka di bagian itu yang masuk KPI; angka yang ditulis di teks to-do tidak dihitung.": ['Check-out: the "Output for KPI" section is now REQUIRED for every channel / job you hold (enter 0 if nothing was finished). Only the numbers in that section count toward KPI; numbers written in the to-do text are not counted.', '퇴근 체크: 이제 담당하는 모든 채널 / 업무에 대해 "KPI 성과" 입력이 필수입니다 (완료한 것이 없으면 0). 해당 칸의 숫자만 KPI에 반영되며, 할 일 텍스트에 적은 숫자는 계산되지 않습니다.'],
+  "Periode penilaian mengikuti tanggal gajianmu: skor KPI, konsistensi, rekap absensi, denda, dan rapor dihitung dari tanggal gajian bulan lalu sampai sehari sebelum gajian (gajian tgl 10 → 10 s/d 9; tgl 23 → 23 s/d 22).": ['The evaluation period follows your pay date: KPI score, consistency, attendance recap, fines and report card are calculated from last month’s pay date to the day before payday (paid on the 10th → 10th to 9th; on the 23rd → 23rd to 22nd).', '평가 기간이 급여일을 따릅니다: KPI 점수, 꾸준함, 근태 요약, 벌금, 평가표가 지난달 급여일부터 이번 급여일 전날까지로 계산됩니다 (급여일 10일 → 10일~9일, 23일 → 23일~22일).'],
+  "Lupa absen: kalau kamu hadir tetapi lupa presensi, minta manager mengisinya. Maksimal 3× per periode tanpa denda; sesudah itu tiap lupa absen kena denda Rp 10.000.": ['Forgotten check-in: if you were present but forgot to check in, ask a manager to enter it. Up to 3 per period without a fine; after that each one is fined Rp 10,000.', '출근 체크 누락: 출근했지만 체크를 잊었다면 매니저에게 입력을 요청하세요. 기간당 3회까지는 벌금이 없고, 그 이후에는 1회당 Rp 10,000의 벌금이 부과됩니다.']
+});
+I18N.patterns([
+  ['Isi "Output untuk KPI" untuk {0} (isi 0 kalau memang belum ada yang selesai).', 'Fill in "Output for KPI" for {0} (enter 0 if nothing was finished).', '{0}의 "KPI 성과"를 입력하세요 (완료한 것이 없으면 0).'],
+  ['Dihitung ke batas {#0}× per periode rekap. Sesudah itu tiap lupa absen kena denda Rp {1}. Jangan dicentang kalau ini hanya koreksi jam karena kesalahan sistem.', 'Counts toward the limit of {0} per recap period. After that each forgotten check-in is fined Rp {1}. Do not tick this if it is only a time correction due to a system error.', '요약 기간당 {0}회 한도에 포함됩니다. 이후에는 누락 1회당 Rp {1}의 벌금이 부과됩니다. 시스템 오류로 인한 시간 수정이라면 체크하지 마세요.'],
+  ['denda Rp {0}', 'fine Rp {0}', '벌금 Rp {0}'],
+  ['Rapor periode gajian karyawan', 'Employee pay-period report card', '직원 급여 기간 평가표']
+]);
+
+/* ---------- 1.16: pemeriksaan laporan, kalender libur, jenis pekerjaan, to-do → output ---------- */
+I18N.add({
+  'Sudah diperiksa': ['Checked', '확인 완료'],
+  'Belum dihitung KPI sampai diperbaiki.': ['Not counted toward KPI until fixed.', '수정 전까지 KPI에 반영되지 않습니다.'],
+  'Output laporan itu belum dihitung KPI sampai kamu memperbaikinya.': ['That report’s output is not counted toward KPI until you fix it.', '해당 보고의 성과는 수정할 때까지 KPI에 반영되지 않습니다.'],
+  'Perbaiki': ['Fix', '수정하기'],
+  'Semua': ['All', '전체'],
+  'Tampilkan semua': ['Show all', '전체 보기'],
+  'Ambil 5 sampel acak': ['Pick 5 random samples', '무작위 5건 뽑기'],
+  'Hanya laporan yang perlu direvisi': ['Only reports that need revision', '수정이 필요한 보고만'],
+  'Buka link-nya, lalu tekan ✓ bila sesuai atau ↩ bila perlu direvisi. Laporan yang diminta revisi tidak dihitung KPI sampai diperbaiki karyawannya.': ['Open the link, then press ✓ if it is fine or ↩ if it needs revision. Reports sent back for revision are not counted toward KPI until the employee fixes them.', '링크를 열어 확인한 뒤 문제없으면 ✓, 수정이 필요하면 ↩을 누르세요. 수정 요청된 보고는 직원이 고칠 때까지 KPI에 반영되지 않습니다.'],
+  'Sesuai (sudah diperiksa)': ['OK (checked)', '적합 (확인 완료)'],
+  'Minta revisi': ['Request revision', '수정 요청'],
+  'Minta revisi laporan': ['Request a report revision', '보고 수정 요청'],
+  'Apa yang perlu direvisi': ['What needs revising', '수정이 필요한 내용'],
+  'Tulis apa yang perlu direvisi.': ['Write what needs revising.', '수정이 필요한 내용을 적어 주세요.'],
+  'Ditandai sudah diperiksa ✓': ['Marked as checked ✓', '확인 완료로 표시됨 ✓'],
+  'Revisi diminta. Output laporan ini belum dihitung.': ['Revision requested. This report’s output is not counted yet.', '수정을 요청했습니다. 이 보고의 성과는 아직 반영되지 않습니다.'],
+  'Tidak ada laporan yang belum diperiksa pada rentang ini.': ['No unchecked reports in this range.', '이 기간에는 미확인 보고가 없습니다.'],
+  'Kalender libur': ['Holiday calendar', '휴일 달력'],
+  'Tanggal merah dan libur kantor. Di tanggal ini tidak ada target, tidak dihitung alpa atau terlambat, dan tidak ada pengingat. Staff tetap bisa memakainya sebagai hari pengganti.': ['Public holidays and office closures. On these dates there is no target, no absence or lateness is counted, and no reminders are sent. Staff can still use them as replacement days.', '공휴일 및 회사 휴무일. 이 날짜에는 목표가 없고 결근·지각으로 계산되지 않으며 알림도 없습니다. 직원은 대체 근무일로 사용할 수 있습니다.'],
+  'Belum ada hari libur.': ['No holidays yet.', '등록된 휴일이 없습니다.'],
+  'Tambah hari libur': ['Add a holiday', '휴일 추가'],
+  'Tambah libur nasional bertanggal tetap (12 bulan)': ['Add fixed-date national holidays (12 months)', '날짜가 고정된 공휴일 추가 (12개월)'],
+  'sudah lewat': ['past', '지남'],
+  'Hari libur': ['Day off', '휴일'],
+  'Libur': ['Day off', '휴일'],
+  'Isi tanggal untuk setiap hari libur (atau hapus barisnya).': ['Enter a date for every holiday (or delete the row).', '모든 휴일에 날짜를 입력하세요 (또는 행을 삭제).'],
+  'Semua libur bertanggal tetap sudah ada di daftar.': ['All fixed-date holidays are already in the list.', '날짜가 고정된 공휴일이 모두 목록에 있습니다.'],
+  'Jenis pekerjaan & target bawaan': ['Job types & default targets', '업무 유형 및 기본 목표'],
+  'Saat menambah orang ke channel atau menyetujui channel baru, memilih jenis pekerjaan langsung mengisi targetnya. Jadi target tidak diketik bebas dan tidak tertukar antar-jenis pekerjaan (mis. target OLTI terbawa ke channel long-form).': ['When adding someone to a channel or approving a new channel, choosing a job type fills in its target. Targets are no longer typed freely or mixed up between job types (e.g. an OLTI target carried over to a long-form channel).', '채널에 담당자를 추가하거나 새 채널을 승인할 때 업무 유형을 선택하면 목표가 자동 입력됩니다. 목표를 임의로 입력하거나 업무 유형 간에 뒤섞이는 일(예: OLTI 목표가 롱폼 채널에 적용)이 없어집니다.'],
+  'Belum ada jenis pekerjaan.': ['No job types yet.', '등록된 업무 유형이 없습니다.'],
+  'Tambah jenis pekerjaan': ['Add a job type', '업무 유형 추가'],
+  'Jenis pekerjaan': ['Job type', '업무 유형'],
+  'Isi nama & target untuk setiap jenis pekerjaan (atau hapus barisnya).': ['Enter a name & target for every job type (or delete the row).', '모든 업무 유형에 이름과 목표를 입력하세요 (또는 행을 삭제).'],
+  'Pantauan kerja': ['Work monitoring', '업무 모니터링'],
+  'Isian generate & editing di laporan': ['Generate & editing fields in reports', '보고의 생성·편집 입력란'],
+  'Terisi otomatis dari "Jumlah selesai" di tiap pekerjaan di atas; boleh juga diisi langsung.': ['Filled automatically from "Number finished" on each job above; you can also type it directly.', '위 각 업무의 "완료 수량"에서 자동 입력되며 직접 입력해도 됩니다.'],
+  '— pilih channel —': ['— choose channel —', '— 채널 선택 —'],
+  'Lihat bukti jam tayang': ['View watch-hours proof', '시청 시간 증빙 보기'],
+  'Bukti jam tayang': ['Watch-hours proof', '시청 시간 증빙'],
+  'Harus terlihat nama channel dan angka jam tayangnya. Hanya manager & pimpinan yang bisa melihat gambar ini.': ['The channel name and watch-hours figure must be visible. Only managers & executives can see this image.', '채널 이름과 시청 시간 수치가 보여야 합니다. 이 이미지는 매니저와 경영진만 볼 수 있습니다.'],
+  'Lampirkan tangkapan layar jam tayang dari YouTube Studio sebagai bukti.': ['Attach a screenshot of watch hours from YouTube Studio as proof.', 'YouTube 스튜디오의 시청 시간 스크린샷을 증빙으로 첨부하세요.'],
+  'Server (Apps Script) belum versi 1.16.0. Deploy backend terbaru dulu.': ['The server (Apps Script) is not yet version 1.16.0. Deploy the latest backend first.', '서버(Apps Script)가 아직 1.16.0 버전이 아닙니다. 최신 백엔드를 먼저 배포하세요.'],
+  "Presensi pulang lebih mudah: di tiap pekerjaan sekarang ada kolom \"Jumlah selesai\". Isi angkanya di situ dan Output untuk KPI terisi otomatis. Isian generate & editing disembunyikan supaya form lebih ringkas.": ['Easier check-out: each job now has a "Number finished" field. Enter the number there and Output for KPI fills in automatically. The generate & editing fields are hidden to keep the form short.', '더 쉬워진 퇴근 체크: 각 업무에 "완료 수량" 칸이 생겼습니다. 거기에 숫자를 입력하면 KPI 성과가 자동으로 채워집니다. 생성·편집 입력란은 양식을 간단히 하기 위해 숨겼습니다.'],
+  "Pemeriksaan laporan: manager memeriksa sebagian laporan. Kalau ada yang diminta revisi, kamu melihat catatannya di Beranda; output laporan itu belum dihitung KPI sampai kamu memperbaikinya. Tempel link video di laporan supaya mudah diperiksa dan hasil videomu tercatat atas namamu.": ['Report checks: managers check a sample of reports. If one is sent back for revision you see the note on Home; that report’s output is not counted toward KPI until you fix it. Paste video links in your report so it is easy to check and the video results are credited to you.', '보고 확인: 매니저가 보고 일부를 확인합니다. 수정 요청을 받으면 홈에서 메모를 볼 수 있으며, 고칠 때까지 해당 보고의 성과는 KPI에 반영되지 않습니다. 보고에 영상 링크를 붙여넣으면 확인이 쉽고 영상 성과가 본인 이름으로 기록됩니다.'],
+  "Kalender libur: tanggal merah tidak lagi dihitung hari kerja (tanpa target, tidak tercatat alpa). Pindah ke fase Shorts sekarang wajib melampirkan tangkapan layar jam tayang dari YouTube Studio.": ['Holiday calendar: public holidays no longer count as workdays (no target, no absence recorded). Moving to the Shorts phase now requires a screenshot of watch hours from YouTube Studio.', '휴일 달력: 공휴일은 더 이상 근무일로 계산되지 않습니다 (목표 없음, 결근 기록 없음). 쇼츠 단계로 전환할 때는 YouTube 스튜디오의 시청 시간 스크린샷을 첨부해야 합니다.']
+});
+I18N.patterns([
+  ['{#0} laporanmu diminta revisi', '{0} of your reports need revision', '보고 {0}건에 수정 요청이 있습니다'],
+  ['Belum diperiksa ({#0})', 'Unchecked ({0})', '미확인 ({0})'],
+  ['Perlu revisi ({#0})', 'Needs revision ({0})', '수정 필요 ({0})'],
+  ['Perlu revisi ({0}):', 'Needs revision ({0}):', '수정 필요 ({0}):'],
+  ['Sampel acak {#0} laporan', 'Random sample of {0} reports', '무작위 표본 {0}건'],
+  ['Libur: {0}', 'Day off: {0}', '휴일: {0}'],
+  ['{#0} hari libur ditambahkan. Tekan Simpan pengaturan.', '{0} holidays added. Press Save settings.', '휴일 {0}개가 추가되었습니다. 설정 저장을 누르세요.'],
+  ['Hasil video {0}', 'Video results for {0}', '{0}의 영상 성과'],
+  ['Target diisi dari jenis pekerjaan "{0}": {1} / {2}', 'Target filled from job type "{0}": {1} / {2}', '업무 유형 "{0}"에서 목표 입력: {1} / {2}']
+]);
+
 I18N.start();
