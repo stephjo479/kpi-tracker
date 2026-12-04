@@ -126,6 +126,7 @@
     crown: '<path d="M3 18h18M4 18 3 7l5 4 4-7 4 7 5-4-1 11"/>',
     bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 1 1 3.7 2.4c-.8.4-1.2 1-1.2 1.9M12 17h.01"/>',
     print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/>'
   };
   function icon(n, cls) { return '<svg class="' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[n] || '') + '</svg>'; }
@@ -141,10 +142,17 @@
   function toast(msg, type) {
     var el = document.createElement('div');
     el.className = 'toast' + (type === 'error' ? ' error' : '');
-    el.textContent = msg;
+    // 1.16.2: panduan — kesalahan yang dikenali diberi petunjuk + tombol menuju langkah yang benar
+    var hp = type === 'error' && S.token ? errHelp(msg) : null, life = type === 'error' ? (hp ? 12000 : 4200) : 2600;
+    if (hp) {
+      el.className += ' has-help';
+      var m1 = document.createElement('div'); m1.textContent = msg; el.appendChild(m1);
+      var m2 = document.createElement('div'); m2.className = 'toast-hint'; m2.textContent = hp.hint; el.appendChild(m2);
+      if (hp.id) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.setAttribute('data-act', 'help'); b.setAttribute('data-id', hp.id); b.textContent = 'Lihat caranya'; el.appendChild(b); }
+    } else el.textContent = msg;
     $('#toast-host').appendChild(el);
-    setTimeout(function () { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; }, type === 'error' ? 4200 : 2600);
-    setTimeout(function () { el.remove(); }, type === 'error' ? 4600 : 3000);
+    setTimeout(function () { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; }, life);
+    setTimeout(function () { el.remove(); }, life + 400);
   }
   var modalClose = null;
   function openModal(o) {
@@ -501,6 +509,7 @@
     { id: 'channels', label: 'Channel', icon: 'yt' },
     { id: 'team', label: 'Struktur Tim', icon: 'users' },
     { id: 'admin', label: 'Admin', icon: 'admin', admin: true },
+    { id: 'help', label: 'Panduan', icon: 'help' },
     { id: 'settings', label: 'Pengaturan', icon: 'settings' }
   ];
 
@@ -538,6 +547,7 @@
     else if (r.name === 'attendance') page = attendanceView();
     else if (r.name === 'settings') page = settingsView();
     else if (r.name === 'rapor') page = raporView();
+    else if (r.name === 'help') page = helpView();
     else page = homeView();
     var active = r.name === 'channel' ? 'channels' : r.name;
     var y = window.scrollY;
@@ -569,6 +579,7 @@
     var top = '<header class="topbar"><div class="brand-logo" style="width:32px;height:32px;border-radius:10px">' + icon('logo') + '</div><div class="grow bold ellipsis">' + esc(company) + '</div>' +
       '<a class="btn ghost icon sm" href="#/channels" aria-label="Channel YouTube" title="Channel YouTube">' + icon('yt') + '</a>' +
       '<a class="btn ghost icon sm' + (active === 'team' ? ' active' : '') + '" href="#/team" aria-label="Struktur tim" title="Struktur tim">' + icon('users') + '</a>' +
+      '<a class="btn ghost icon sm' + (active === 'help' ? ' active' : '') + '" href="#/help" aria-label="Panduan" title="Panduan">' + icon('help') + '</a>' +
       '<button class="btn ghost icon sm" data-act="cycle-theme" aria-label="Ganti tema">' + icon(effectiveDark() ? 'moon' : 'sun') + '</button>' +
       '<a href="#/settings" aria-label="Akun">' + personAvatar(u.name, 'sm') + '</a></header>';
     return '<div class="shell">' + side + '<div class="main">' + top + '<main class="content"><div id="update-slot">' + updateBanner() + '</div><div id="net-slot">' + netBanner() + '</div>' + trialBanner() + page + '</main></div>' + bottom + '</div>';
@@ -1087,18 +1098,59 @@
         (editing ? '<button type="button" class="btn ghost" data-act="cancel-edit">Batal</button>' : '') + '</div></form>') + '</div>';
   }
 
+  /* ---- 1.16.2: panduan — langkah yang benar untuk update, laporan, dan daftar channel ---- */
+  var HELP = [{"id":"update","icon":"download","title":"Memperbarui aplikasi","steps":["Buka aplikasi KPI Tracker seperti biasa.","Kalau muncul banner \"Versi baru tersedia\" di bagian atas, tekan \"Perbarui sekarang\".","Kalau banner tidak muncul, buka Pengaturan lalu tekan \"Cek pembaruan\".","Tunggu sampai halaman memuat ulang sendiri. Jangan ditutup dulu.","Buka Pengaturan dan cocokkan angka \"Versi terpasang\" dengan versi yang diumumkan manager."],"wrong":[["Versinya masih yang lama setelah diperbarui","Tutup aplikasinya sampai benar-benar keluar, buka lagi, lalu ulangi \"Cek pembaruan\"."],["Muncul pesan bahwa server belum versi terbaru","Ini bukan salahmu. Server sedang diperbarui manager. Tunggu beberapa menit lalu coba lagi."],["\"Cek pembaruan\" bilang sudah versi terbaru padahal belum","Pastikan internet tersambung, tunggu 1 menit, lalu tekan lagi."]]},{"id":"checkout","icon":"clock","title":"Lapor lewat presensi pulang (cara utama)","steps":["Buka menu Absensi, lalu tekan \"Presensi pulang & laporan\".","Pilih progres untuk setiap pekerjaan di daftar to-do.","Isi \"Jumlah selesai\" di tiap pekerjaan. Angka ini otomatis masuk ke \"Output untuk KPI\".","Periksa bagian \"Output untuk KPI\": setiap channel harus terisi. Belum ada yang selesai? Isi 0.","Tempel link video (YouTube atau Google Drive) di kolom link.","Tekan tombol kirim di bagian bawah. Selesai, laporan hari ini sudah masuk."],"wrong":[["Menulis jumlah di teks to-do, misalnya \"Edit 18 video\"","Angka di teks tidak dihitung. Isi angkanya di kolom \"Jumlah selesai\"."],["Sudah presensi pulang lalu mengisi lagi di menu Laporan","Jangan, nanti terhitung dua kali. Menu Laporan hanya untuk yang terlewat."],["Mengisi jumlah to-do, bukan jumlah video","Yang diisi adalah jumlah video yang selesai hari itu."]]},{"id":"report","icon":"report","title":"Laporan tambahan atau susulan","steps":["Buka menu Laporan.","Pilih tanggal. Bisa mundur beberapa hari; lebih dari itu hubungi manager.","Pilih channel yang dikerjakan.","Isi \"Jumlah selesai\" dengan jumlah video yang selesai.","Tempel link video, satu link per baris.","Tekan \"Kirim laporan\"."],"wrong":[["Salah angka setelah terkirim","Tekan ikon pensil di daftar Riwayat lalu perbaiki. Jangan membuat laporan baru."],["Laporan terkirim dua kali","Hapus salah satunya dengan ikon tempat sampah di daftar Riwayat."],["Channel yang dikerjakan tidak ada di pilihan","Channel itu belum ada di daftarmu. Tambahkan dulu lewat Beranda, tombol \"Perbarui daftar\"."],["Tanggalnya sudah terlalu lama dan ditolak","Minta manager mengisikannya untukmu."]]},{"id":"channel","icon":"yt","title":"Memperbarui daftar channel","steps":["Buka Beranda, lalu tekan \"Perbarui daftar\" di kartu \"Channel saya hari ini\".","Channel baru: tempel link channel YouTube di kotak \"Channel baru\". Boleh banyak sekaligus, satu link per baris.","Channel yang sudah tidak dipegang: ubah pilihannya dari \"Masih jalan\" menjadi alasannya.","Tekan \"Kirim usulan\".","Tunggu persetujuan manager. Selama menunggu, tulisan \"Menunggu persetujuan\" tampil di daftar."],"wrong":[["Menempel link video, bukan link channel","Yang ditempel harus link channel, contohnya https://youtube.com/@namachannel"],["Mengajukan channel yang sama berkali-kali","Cukup sekali. Kalau masih \"Menunggu persetujuan\", jangan diajukan lagi."],["Channel baru belum muncul di pilihan laporan","Channel baru muncul setelah disetujui manager. Ingatkan manager kalau mendesak."]]},{"id":"absen","icon":"calendar","title":"Presensi, izin, dan lupa absen","steps":["Presensi masuk: buka Absensi, ambil foto, tulis to-do hari ini, lalu kirim.","Mau cari footage dulu? Isi \"Izin cari footage\" SEBELUM presensi masuk.","Terlambat atau tidak masuk: buka Absensi, bagian Izin, pilih jenisnya dan tulis alasannya.","Lupa presensi padahal hadir: kabari manager di hari yang sama supaya diisikan."],"wrong":[["Baru bilang lupa presensi beberapa hari kemudian","Kabari di hari yang sama. Lupa absen yang melewati batas dikenai denda."],["Mengisi izin cari footage setelah presensi masuk","Izin itu hanya berlaku bila diisi sebelum presensi masuk."]]}];
+  function helpTopic(id) { return HELP.filter(function (h) { return h.id === id; })[0] || HELP[0]; }
+  function helpBody(h) {
+    return '<h3 class="mb">Langkah-langkahnya</h3><ol class="help-steps">' + h.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' +
+      '<h3 class="mt mb">Yang sering salah</h3><div class="help-wrong">' + h.wrong.map(function (w) { return '<div class="help-w"><div class="bold small">' + esc(w[0]) + '</div><div class="small text-2">' + esc(w[1]) + '</div></div>'; }).join('') + '</div>';
+  }
+  function helpBtn(id, label) { return '<button type="button" class="btn ghost sm" data-act="help" data-id="' + id + '">' + icon('help') + (label || 'Cara mengisi') + '</button>'; }
+  /** Panduan dibuka di lapisan sendiri supaya form / modal yang sedang diisi tidak tertutup dan isinya tidak hilang. */
+  function openHelp(id) {
+    var h = helpTopic(id), host = document.getElementById('help-host');
+    if (!host) { host = document.createElement('div'); host.id = 'help-host'; document.body.appendChild(host); }
+    host.innerHTML = '<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2 class="ellipsis">' + esc(h.title) + '</h2><button class="btn ghost icon" data-act="help-close" aria-label="Tutup">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' + helpBody(h) + '<p class="xs muted mt">Masih bingung? Kirim tangkapan layar halaman yang membuatmu bingung ke manager.</p></div>' +
+      '<div class="modal-foot"><a class="btn ghost" href="#/help" data-act="help-all">Semua panduan</a><button class="btn" data-act="help-close">Mengerti</button></div></div></div>';
+    var bd = host.firstChild;
+    bd.addEventListener('mousedown', function (e) { if (e.target === bd) closeHelp(); });
+  }
+  function closeHelp() { var host = document.getElementById('help-host'); if (host) host.innerHTML = ''; }
+  function helpView() {
+    return pageHead('Panduan penggunaan', 'Langkah yang benar untuk hal-hal yang paling sering ditanyakan. Baca di sini dulu sebelum bertanya ke manager.') +
+      '<div class="col" style="gap:12px;max-width:820px">' + HELP.map(function (h) {
+        return '<details class="card help-card"' + (route().arg === h.id ? ' open' : '') + '><summary><span class="stat-icon">' + icon(h.icon) + '</span><span class="bold grow">' + esc(h.title) + '</span>' + icon('chev') + '</summary><div class="mt">' + helpBody(h) + '</div></details>';
+      }).join('') + '<p class="small muted">Masih bingung? Kirim tangkapan layar halaman yang membuatmu bingung ke manager.</p></div>';
+  }
+  /** Pesan kesalahan → panduan yang relevan. Dipakai toast(): karyawan langsung diberi tahu langkah yang benar. */
+  var HELP_ERR = [
+    ['update', /belum versi|masih versi|belum diperbarui|Cek pembaruan/i, 'Aplikasimu perlu diperbarui, atau server sedang diperbarui.'],
+    ['checkout', /Output untuk KPI|Isi progres|Progres ".*" belum dipilih|Laporan akhir|belum presensi masuk|Isi minimal 1 pekerjaan/i, 'Ada isian presensi pulang yang belum lengkap.'],
+    ['channel', /link channel|Bukan link|sudah ada di daftar|Maksimal 15 channel|Tidak ada perubahan baru|Pilih minimal 1 channel/i, 'Ada yang belum sesuai di daftar channel.'],
+    ['report', /hari ke belakang|hari tidak bisa diubah|tidak terdaftar di channel|tanggal yang akan datang|Jumlah (output )?tidak valid|Pilih channel|Isi jumlah lebih dari 0/i, 'Ada isian laporan yang belum sesuai.'],
+    ['', /number of (columns|rows)|Exception|TypeError|ReferenceError|is not a function|Cannot read|Service (error|invoked)|Respons server tidak valid/i, 'Ini kendala di server, bukan salah pengisianmu. Kirim tangkapan layar pesan ini ke manager.']
+  ];
+  function errHelp(msg) {
+    msg = String(msg || '');
+    for (var i = 0; i < HELP_ERR.length; i++) if (HELP_ERR[i][1].test(msg)) return { id: HELP_ERR[i][0], hint: HELP_ERR[i][2] };
+    return null;
+  }
+
   /* ---- 1.16: pemeriksaan laporan oleh manager ---- */
+  function reviewOn() { return cfg().REPORT_REVIEW_ENABLED == null ? true : cfgOn('REPORT_REVIEW_ENABLED', false); }
   function reviewBadge(r) {
+    if (!reviewOn()) return '';
     return r.review === 'REVISI' ? '<div class="notice warn small" style="margin-top:6px"><b>Perlu revisi' + (r.reviewedBy ? ' (' + esc(cap(r.reviewedBy)) + ')' : '') + ':</b> <span translate="no">' + esc(r.reviewNote || '') + '</span><div class="xs">Belum dihitung KPI sampai diperbaiki.</div></div>'
       : r.review === 'OK' ? '<div><span class="badge st-good">' + icon('check') + 'Sudah diperiksa' + (r.reviewedBy ? ' · ' + esc(cap(r.reviewedBy)) : '') + '</span></div>' : '';
   }
-  function myRevisions() { return S.user ? D().reports.filter(function (r) { return r.employee === S.user.name && r.review === 'REVISI'; }) : []; }
+  function myRevisions() { return S.user && reviewOn() ? D().reports.filter(function (r) { return r.employee === S.user.name && r.review === 'REVISI'; }) : []; }
   function revBanner() {
     var n = myRevisions().length;
     return n ? '<a class="remind-banner" href="#/report" data-act="rep-show-rev">' + icon('alert') + '<div class="grow"><b>' + n + ' laporanmu diminta revisi</b><div class="small">Output laporan itu belum dihitung KPI sampai kamu memperbaikinya.</div></div><span class="btn sm">Perbaiki</span></a>' : '';
   }
   function reviewControls(list) {
-    if (!isAdmin()) return '';
+    if (!isAdmin() || !reviewOn()) return '';
     var st = S.rep, unrev = list.filter(function (r) { return !r.review; }).length, rev = list.filter(function (r) { return r.review === 'REVISI'; }).length;
     return '<div class="row wrap mt-sm" style="gap:8px"><div class="seg">' + [['', 'Semua'], ['none', 'Belum diperiksa (' + unrev + ')'], ['rev', 'Perlu revisi (' + rev + ')']].map(function (x) {
       return '<button class="' + ((st.rev || '') === x[0] && !st.sample ? 'active' : '') + '" data-act="rep-rev" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
@@ -1124,7 +1176,7 @@
             workDetailBadges(r) + reviewBadge(r) +
             (links.length ? '<div class="link-list">' + links.slice(0, 3).map(function (l) { return '<a href="' + esc(l) + '" target="_blank" rel="noopener">' + esc(l.replace(/^https?:\/\/(www\.)?/, '')) + '</a>'; }).join('') + (links.length > 3 ? '<span class="xs muted">+' + (links.length - 3) + ' link lainnya</span>' : '') + '</div>' : '') +
             '</div><div class="col right"><div class="bold num" style="font-size:18px">' + fmtN(r.qty) + '</div>' + (r.gen > 0 || r.edit > 0 ? '<div class="xs muted">selesai</div>' : '') +
-            (isAdmin() ? '<div class="row" style="gap:2px"><button class="btn ghost icon sm" data-act="rev-ok" data-id="' + esc(r.id) + '" title="Sesuai (sudah diperiksa)" aria-label="Sesuai, sudah diperiksa"' + (r.review === 'OK' ? ' disabled' : '') + '>' + icon('check').replace('<svg ', '<svg width="15" height="15" ') + '</button><button class="btn ghost icon sm" data-act="rev-revise" data-id="' + esc(r.id) + '" title="Minta revisi" aria-label="Minta revisi">' + icon('refresh').replace('<svg ', '<svg width="15" height="15" ') + '</button></div>' : '') +
+            (isAdmin() && reviewOn() ? '<div class="row" style="gap:2px"><button class="btn ghost icon sm" data-act="rev-ok" data-id="' + esc(r.id) + '" title="Sesuai (sudah diperiksa)" aria-label="Sesuai, sudah diperiksa"' + (r.review === 'OK' ? ' disabled' : '') + '>' + icon('check').replace('<svg ', '<svg width="15" height="15" ') + '</button><button class="btn ghost icon sm" data-act="rev-revise" data-id="' + esc(r.id) + '" title="Minta revisi" aria-label="Minta revisi">' + icon('refresh').replace('<svg ', '<svg width="15" height="15" ') + '</button></div>' : '') +
             (canEdit(r) ? '<div class="row" style="gap:2px"><button class="btn ghost icon sm" data-act="edit-report" data-id="' + esc(r.id) + '" aria-label="Ubah">' + icon('edit').replace('<svg ', '<svg width="15" height="15" ') + '</button><button class="btn ghost icon sm" data-act="del-report" data-id="' + esc(r.id) + '" aria-label="Hapus">' + icon('trash').replace('<svg ', '<svg width="15" height="15" ') + '</button></div>' : '') +
             '</div></div>';
         }).join('') + '</div></div>';
@@ -1152,7 +1204,7 @@
     var filters = '<div class="row wrap">' + (whoOpts.length > 1 ? '<select class="input" style="width:auto" data-change="rep-who">' + whoOpts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (who === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>' : '') +
       '<div class="seg">' + [['today', 'Hari ini'], ['last7', '7 hari'], ['month', 'Bulan ini'], ['last30', '30 hari']].map(function (x) { return '<button class="' + (S.rep.range === x[0] ? 'active' : '') + '" data-act="rep-range" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
     var total = list.reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0);
-    return pageHead('Laporan harian', 'Laporan utama sekarang diisi saat presensi pulang. Halaman ini untuk riwayat & tambahan bila ada yang terlewat.') + (S.rep.rev === 'rev' ? '' : revBanner()) +
+    return pageHead('Laporan harian', 'Laporan utama sekarang diisi saat presensi pulang. Halaman ini untuk riwayat & tambahan bila ada yang terlewat.', helpBtn('report')) + (S.rep.rev === 'rev' ? '' : revBanner()) +
       (attEnabled() && iMustAttend() ? '<div class="notice mb small">' + icon('clock').replace('<svg ', '<svg width="14" height="14" style="vertical-align:-2px" ') + ' Pagi: presensi masuk + foto + to-do. Sore: presensi pulang + laporan progres & output. Form di bawah hanya untuk output yang terlewat.</div>' : '') + projectsCard() + myTasksCard() +
       '<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)" id="report-grid">' + reportForm() +
       '<div class="card"><div class="card-head"><h2>Riwayat</h2><span class="sub">' + list.length + ' laporan · ' + fmtN(total) + ' output</span></div>' + filters + reviewControls(listAll) + (!isAdmin() && S.rep.rev === 'rev' ? '<div class="row mt-sm"><span class="badge st-warning">Hanya laporan yang perlu direvisi</span><button class="btn ghost sm" data-act="rep-rev" data-v="">Tampilkan semua</button></div>' : '') + '<div class="mt-sm">' + reportList(list, who !== 'ME') + '</div></div></div>' +
@@ -1934,7 +1986,7 @@
       .concat(D().employees.filter(function (e) { return e.role === 'ADMIN' && !KPI.isLeader(e) && e.name !== me; }).map(function (e) { return [e.name, 'Admin ' + cap(e.name)]; }))
       .concat(leaders('BOSS').map(function (e) { return [e.name, 'Bos ' + cap(e.name)]; }))
       .concat([['Inisiatif sendiri', 'Inisiatif sendiri'], ['LAINNYA', 'Lainnya…']]);
-    var outHtml = mine.length ? '<h3 class="mt mb">Output untuk KPI</h3><div class="xs muted mb"><b>Wajib diisi untuk setiap channel</b>: jumlah yang selesai hari ini. Terisi otomatis dari "Jumlah selesai" di tiap pekerjaan di atas; boleh juga diisi langsung. Hanya angka di sini yang masuk KPI — angka yang ditulis di teks to-do tidak dihitung. Isi 0 jika memang tidak ada yang selesai.</div>' +
+    var outHtml = mine.length ? '<div class="row between mt mb"><h3>Output untuk KPI</h3>' + helpBtn('checkout') + '</div><div class="xs muted mb"><b>Wajib diisi untuk setiap channel</b>: jumlah yang selesai hari ini. Terisi otomatis dari "Jumlah selesai" di tiap pekerjaan di atas; boleh juga diisi langsung. Hanya angka di sini yang masuk KPI — angka yang ditulis di teks to-do tidak dihitung. Isi 0 jika memang tidak ada yang selesai.</div>' +
       mine.map(function (ch, i) {
         var already = channelActual(ch.key, t, t, me), mm = memberOf(ch, me), o = S.co.outputs[i];
         return '<div class="out-row"><div class="col grow" style="min-width:160px"><span class="bold ellipsis">' + esc(chTitle(ch)) + (mm && mm.label ? ' <span class="badge st-none">' + esc(mm.label) + '</span>' : '') + '</span><span class="xs muted">Target ' + fmtN(channelTargetToday(ch, me)) + (already ? ' · sudah dilaporkan ' + fmtN(already) : '') + (ch.minDuration ? ' · min. ' + ch.minDuration + ' menit/video' : '') + '</span></div>' +
@@ -2649,7 +2701,7 @@
     openModal({
       title: 'Perbarui daftar channel' + (who !== S.user.name ? ' · ' + esc(cap(who)) : ''), wide: true,
       body: people +
-        '<h3 class="mb">Channel yang dipegang sekarang</h3><div class="chg-list">' + cur + '</div>' +
+        '<div class="row between mb"><h3>Channel yang dipegang sekarang</h3>' + helpBtn('channel') + '</div><div class="chg-list">' + cur + '</div>' +
         '<h3 class="mt mb">Channel baru</h3>' +
         (pendAdd.length ? '<div class="chg-list mb">' + pendAdd.map(function (r) { return '<div class="chg-row"><div class="stat-icon">' + icon('yt') + '</div><div class="col grow"><span class="bold ellipsis" translate="no">' + esc(r.title || linkName(r.link)) + '</span><span class="xs muted ellipsis" translate="no">' + esc(r.link) + '</span></div><span class="badge st-warning">' + icon('clock') + 'Menunggu persetujuan</span>' + cancelBtn(r) + '</div>'; }).join('') + '</div>' : '') +
         '<div class="field"><label>Tempel link channel YouTube (boleh banyak sekaligus)</label><textarea class="input" id="chg-links" rows="4" translate="no" placeholder="https://youtube.com/@channelpertama&#10;https://www.youtube.com/channel/UC...">' + esc(st.text) + '</textarea>' +
@@ -3560,6 +3612,7 @@
       sw('EMPLOYEE_SEE_ALL', 'Karyawan bisa melihat KPI & laporan rekan', 'Gaji tetap tersembunyi.') +
       (c.WATCH_ENABLED != null ? sw('WATCH_ENABLED', 'Pantauan kerja', 'Pertanyaan otomatis "ada masalah?" untuk pekerjaan progres proyek. Dimatikan secara bawaan karena hanya menyentuh sedikit orang.') +
         sw('REPORT_DETAIL_ENABLED', 'Isian generate & editing di laporan', 'Isian tambahan di form laporan & presensi pulang. Tidak memengaruhi skor. Dimatikan secara bawaan supaya form lebih ringkas.') : '') +
+      (c.REPORT_REVIEW_ENABLED != null ? sw('REPORT_REVIEW_ENABLED', 'Pemeriksaan laporan oleh manager', 'Mati: semua laporan langsung dihitung KPI tanpa perlu diperiksa. Nyala: muncul tombol "sesuai" dan "minta revisi"; laporan yang diminta revisi tidak dihitung sampai diperbaiki.') : '') +
       (((D().admin && D().admin.configRaw) || {}).LOGIN_NAME_LIST != null ? (function () { var raw = D().admin.configRaw; return '<div class="field"><label class="row between"><span>Tampilkan daftar nama di halaman login</span><span class="switch"><input type="checkbox" name="LOGIN_NAME_LIST"' + (/^true$/i.test(String(raw.LOGIN_NAME_LIST)) ? ' checked' : '') + '><span></span></span></label><div class="hint">Lebih aman dimatikan: orang luar tidak bisa melihat daftar karyawan. Karyawan cukup mengetik namanya sekali, lalu perangkat mengingatnya.</div></div>'; })() : '') +
       sw('SYNC_CURRENT_RESULT', 'Isi otomatis kolom CURRENT RESULT di sheet', 'Diisi dari total laporan pada periode target berjalan.') +
       '</div><div class="card"><h2 class="mb">YouTube</h2>' +
@@ -3625,7 +3678,7 @@
       '<div class="list-item"><div class="grow">Rilis</div><span>' + esc(typeof APP_RELEASE_DATE !== 'undefined' ? fmtDate(APP_RELEASE_DATE, { day: 'numeric', month: 'long', year: 'numeric' }) : '-') + '</span></div>' +
       '<div class="list-item"><div class="grow">Mode</div><span>' + (standalone ? 'Terpasang di perangkat' : 'Browser') + (API.isDemo() ? ' · Demo' : '') + '</span></div></div>' +
       '<div class="row wrap mt">' + (S.update ? '<button class="btn" data-act="apply-update">' + icon('download') + 'Perbarui ke ' + esc(S.update.v) + '</button>' : '<button class="btn ghost" data-act="check-update">' + icon('refresh') + 'Cek pembaruan</button>') +
-      installButton() + '</div>' +
+      helpBtn('update', 'Cara memperbarui') + installButton() + '</div>' +
       (!standalone ? '<div class="mt"><div class="small bold" style="margin-bottom:6px">Cara memasang di perangkat ini</div>' + installGuide() + '</div>' : '') +
       '<div class="divider"></div><h3 class="mb">Catatan rilis ' + esc(APP_VERSION) + '</h3><ul class="small text-2" style="margin:0;padding-left:18px">' + (APP_RELEASE_NOTES || []).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>' +
       (isAdmin() || API.isDemo() ? '<div class="card"><h2 class="mb">Server</h2>' + (API.isDemo() ? '<p class="small text-2 mb">Sedang memakai data demo (fiktif).</p><button class="btn ghost" data-act="demo-off">Keluar dari mode demo</button>' :
@@ -3648,6 +3701,9 @@
 
   var ACT = {
     'modal-close': function () { closeModal(); },
+    help: function (el) { openHelp(el.dataset.id); },
+    'help-close': function () { closeHelp(); },
+    'help-all': function () { closeHelp(); closeModal(); },
     'cycle-theme': function () { var t = theme(); setTheme(t === 'light' ? 'dark' : t === 'dark' ? 'system' : 'light'); toast('Tema: ' + { light: 'Terang', dark: 'Gelap', system: 'Ikuti sistem' }[theme()]); },
     theme: function (el) { setTheme(el.dataset.v); },
     skin: function (el) { setSkin(el.dataset.v); toast('Gaya tampilan: ' + (SKINS.filter(function (x) { return x[0] === skin(); })[0] || SKINS[0])[1]); },
@@ -4042,7 +4098,7 @@
         if (badJ.length) return toast('Isi nama & target untuk setiap jenis pekerjaan (atau hapus barisnya).', 'error');
         conf.JOB_TYPES = S.jtRows.map(function (j) { return String(j.name).replace(/[;:\n]/g, ' ').trim() + ':' + Number(j.target); }).join('; ');
       }
-      if (f.WATCH_ENABLED !== undefined) { conf.WATCH_ENABLED = f.WATCH_ENABLED ? 'TRUE' : 'FALSE'; conf.REPORT_DETAIL_ENABLED = f.REPORT_DETAIL_ENABLED ? 'TRUE' : 'FALSE'; }
+      if (f.WATCH_ENABLED !== undefined) { conf.WATCH_ENABLED = f.WATCH_ENABLED ? 'TRUE' : 'FALSE'; conf.REPORT_DETAIL_ENABLED = f.REPORT_DETAIL_ENABLED ? 'TRUE' : 'FALSE'; if (cfg().REPORT_REVIEW_ENABLED != null) conf.REPORT_REVIEW_ENABLED = f.REPORT_REVIEW_ENABLED ? 'TRUE' : 'FALSE'; }
       S.holRows = null; S.jtRows = null;
       if (f.WATCH_HOURS_GOAL !== undefined) {
         if (!(+f.WATCH_HOURS_GOAL > 0 && +f.SUBS_GOAL > 0 && +f.SHORTS_PER_CHANNEL > 0 && +f.SHORTS_PUBLISH_MAX > 0)) return toast('Isi angka milestone & target Shorts (lebih dari 0).', 'error');

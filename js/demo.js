@@ -104,7 +104,7 @@ var Demo = (function () {
         BACKDATE_DAYS: '3', REPORT_DAYS_LOADED: '120', YT_SYNC_HOURS: '3', YT_MAX_VIDEOS: '50',
         REMINDER_DAYS_BEFORE: '5', REMINDER_EMAILS: '', REMINDER_HOUR: '8',
         WORK_START: '09:00', WORK_END: '17:00', LATE_GRACE_MIN: '0', LATE_FINE: '10000', FOOTAGE_MAX_TIME: '11:00', ATTENDANCE_LATE_SCORE: '50', WEIGHT_ATTENDANCE: '20',
-        ATTENDANCE_START: KPI.addDays(t, -30), WEIGHT_OUTCOME: '20', WEIGHT_CONSISTENCY: '20', HOLIDAYS: '', JOB_TYPES: 'Long-form:1; Shorts:4; OLTI (All-TTS Movie):30', WATCH_ENABLED: 'FALSE', REPORT_DETAIL_ENABLED: 'FALSE', EVAL_BASIS: 'PAYDAY', FORGOT_LIMIT: '3', FORGOT_FINE: '10000', WATCH_HOURS_GOAL: '4000', SUBS_GOAL: '1000', SHORTS_PER_CHANNEL: '4', SHORTS_PUBLISH_MAX: '3', SWAP_REMINDER_HOUR: '9', REPORT_REMINDER_ENABLED: 'TRUE', REPORT_REMINDER_HOUR: '16', DAILY_DIGEST_ENABLED: 'TRUE', DAILY_DIGEST_HOUR: '18', DAILY_DIGEST_TO: '', GEO_MODE: 'OFF', OFFICE_LAT: '', OFFICE_LNG: '', OFFICE_RADIUS_M: '150', GEO_MAX_ACCURACY_M: '1000',
+        ATTENDANCE_START: KPI.addDays(t, -30), WEIGHT_OUTCOME: '20', WEIGHT_CONSISTENCY: '20', HOLIDAYS: '', JOB_TYPES: 'Long-form:1; Shorts:4; OLTI (All-TTS Movie):30', WATCH_ENABLED: 'FALSE', REPORT_DETAIL_ENABLED: 'FALSE', REPORT_REVIEW_ENABLED: 'FALSE', EVAL_BASIS: 'PAYDAY', FORGOT_LIMIT: '3', FORGOT_FINE: '10000', WATCH_HOURS_GOAL: '4000', SUBS_GOAL: '1000', SHORTS_PER_CHANNEL: '4', SHORTS_PUBLISH_MAX: '3', SWAP_REMINDER_HOUR: '9', REPORT_REMINDER_ENABLED: 'TRUE', REPORT_REMINDER_HOUR: '16', DAILY_DIGEST_ENABLED: 'TRUE', DAILY_DIGEST_HOUR: '18', DAILY_DIGEST_TO: '', GEO_MODE: 'OFF', OFFICE_LAT: '', OFFICE_LNG: '', OFFICE_RADIUS_M: '150', GEO_MAX_ACCURACY_M: '1000',
         WEEKLY_REPORT_ENABLED: 'TRUE', WEEKLY_REPORT_TO: 'owner@contoh.com:id, bos@contoh.com:ko', WEEKLY_REPORT_DAY: '1', WEEKLY_REPORT_HOUR: '8', BACKUP_ENABLED: 'TRUE', BACKUP_KEEP: '8'
       },
       lastSync: Date.now() - 42 * 60 * 1000,
@@ -313,7 +313,7 @@ var Demo = (function () {
       user: { name: u.name, role: u.role, position: u.position || 'STAFF', lang: u.lang || '' }, today: t, serverTime: new Date().toISOString(), backendVersion: 'demo',
       config: d.config, channels: d.channels.map(function (c) { return strip(c, admin); }),
       employees: d.employees.filter(function (e) { return seeAll || e.name === u.name || e.role === 'ADMIN' || e.position; }).map(function (e) { return { name: e.name, role: e.role, active: e.active, position: e.position || 'STAFF', login: !!e.pin }; }),
-      reports: d.reports.filter(function (r) { return seeAll || r.employee === u.name; }),
+      reports: d.reports.filter(function (r) { return seeAll || r.employee === u.name; }).map(function (r) { if (/^true$/i.test(String(d.config.REPORT_REVIEW_ENABLED))) return r; var o = {}; for (var k in r) o[k] = r[k]; o.review = ''; o.reviewNote = ''; o.reviewedBy = ''; return o; }),
       attendance: (d.attendance || []).filter(function (a) { return seeAll || a.name === u.name; }).map(function (a) {
         var o = Object.assign({}, a, { hasPhoto: !!a._photo, todoCount: (a.todo || []).length, completion: a.completion == null ? '' : a.completion });
         delete o._photo;

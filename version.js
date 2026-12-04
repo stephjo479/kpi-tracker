@@ -3,9 +3,11 @@
  * Setiap kali kamu mengubah file aplikasi (html/css/js), naikkan APP_VERSION
  * dan tulis catatannya. Perangkat karyawan akan melihat tombol "Perbarui".
  */
-var APP_VERSION = '1.16.0';
+var APP_VERSION = '1.16.2';
 var APP_RELEASE_DATE = '2026-12-04';
 var APP_RELEASE_NOTES = [
+  'Panduan di dalam aplikasi: menu Panduan berisi langkah yang benar untuk memperbarui aplikasi, lapor, dan memperbarui daftar channel. Kalau ada isian yang salah, aplikasi langsung menunjukkan caranya lewat tombol "Lihat caranya".', // 1.16.2: panduan
+  'Laporan langsung dihitung KPI: tidak ada lagi status "belum diperiksa" dan tidak perlu persetujuan manager. Perbaikan: laporan sempat tidak bisa disimpan setelah versi 1.16.0 — sekarang sudah normal.',
   'Presensi pulang lebih mudah: di tiap pekerjaan sekarang ada kolom "Jumlah selesai". Isi angkanya di situ dan Output untuk KPI terisi otomatis. Isian generate & editing disembunyikan supaya form lebih ringkas.',
   'Pemeriksaan laporan: manager memeriksa sebagian laporan. Kalau ada yang diminta revisi, kamu melihat catatannya di Beranda; output laporan itu belum dihitung KPI sampai kamu memperbaikinya. Tempel link video di laporan supaya mudah diperiksa dan hasil videomu tercatat atas namamu.',
   'Kalender libur: tanggal merah tidak lagi dihitung hari kerja (tanpa target, tidak tercatat alpa). Pindah ke fase Shorts sekarang wajib melampirkan tangkapan layar jam tayang dari YouTube Studio.',

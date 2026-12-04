@@ -426,3 +426,18 @@ html[lang="ko"][data-skin="manga"] h1, html[lang="ko"][data-skin="manga"] h2, ht
 /* 1.16: pemeriksaan laporan */
 .btn.icon.sm[data-act="rev-ok"]:not(:disabled) { color: var(--good-text); }
 .btn.icon.sm[data-act="rev-revise"] { color: var(--warning-text); }
+
+/* ---- 1.16.2: panduan ---- */
+#help-host .modal-backdrop { z-index: 150; }
+.help-steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.5; }
+.help-steps li::marker { font-weight: 800; color: var(--primary, currentColor); }
+.help-wrong { display: grid; gap: 8px; }
+.help-w { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2, transparent); }
+.help-card > summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
+.help-card > summary::-webkit-details-marker { display: none; }
+.help-card > summary > svg { width: 18px; height: 18px; transition: transform .15s; flex: none; }
+.help-card[open] > summary > svg { transform: rotate(90deg); }
+.toast.has-help { pointer-events: auto; display: grid; gap: 8px; justify-items: start; text-align: left; max-width: min(92vw, 460px); }
+.toast.has-help .toast-hint { font-weight: 500; font-size: 13px; opacity: .95; }
+.toast.has-help .btn { background: #fff; color: #111; border-color: transparent; }
+.help-card > summary::before { content: none !important; display: none !important; }
